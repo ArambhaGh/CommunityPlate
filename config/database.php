@@ -78,19 +78,56 @@ function executePreparedQuery($conn, $sql, $params = [])
     }
 }
 
-// Stops with a clear message if the database has not been migrated to the version this code expects.
+
+// Verify the actual database schema required by the deployed application.
 function requireMigrationApplied($conn, $version)
 {
+    $requiredSchema = [
+        'matching_config' => ['config_key', 'config_value'],
+        'matches' => ['id', 'donation_id', 'recipient_id', 'status'],
+        'donations' => ['lifecycle_status'],
+        'donation_status_history' => ['id', 'donation_id', 'to_status'],
+        'pickups' => ['id', 'match_id', 'scheduled_at'],
+        'notifications' => ['id', 'donor_id', 'recipient_id', 'type'],
+    ];
+
     try {
-        $stmt = $conn->prepare('SELECT 1 FROM schema_migrations WHERE version = ?');
-        $stmt->execute([$version]);
-        if ($stmt->fetchColumn()) {
-            return;
+        foreach ($requiredSchema as $table => $columns) {
+            $tableCheck = $conn->prepare(
+                'SELECT COUNT(*) FROM information_schema.tables
+                 WHERE table_schema = DATABASE() AND table_name = ?'
+            );
+            $tableCheck->execute([$table]);
+
+            if ((int)$tableCheck->fetchColumn() !== 1) {
+                throw new RuntimeException("Required table missing: $table");
+            }
+
+            foreach ($columns as $column) {
+                $columnCheck = $conn->prepare(
+                    'SELECT COUNT(*) FROM information_schema.columns
+                     WHERE table_schema = DATABASE()
+                     AND table_name = ? AND column_name = ?'
+                );
+                $columnCheck->execute([$table, $column]);
+
+                if ((int)$columnCheck->fetchColumn() !== 1) {
+                    throw new RuntimeException(
+                        "Required column missing: $table.$column"
+                    );
+                }
+            }
         }
-    } catch (PDOException $e) {
-        // schema_migrations missing entirely: treated as "not applied"
+
+        return;
+
+    } catch (Throwable $e) {
+        error_log(
+            "Database schema is not ready for migration $version: " .
+            $e->getMessage()
+        );
+
+        http_response_code(503);
+        exit('The database schema is incomplete. Administrator: finish the required database migrations.');
     }
-    error_log("Database is behind: migration $version has not been applied. Run: php migrations/migrate.php");
-    http_response_code(503);
-    exit('The database needs an update. Administrator: run "php migrations/migrate.php" in the project folder.');
 }
