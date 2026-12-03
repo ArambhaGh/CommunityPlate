@@ -35,5 +35,26 @@ CREATE TABLE IF NOT EXISTS audit_log (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Serves "WHERE status = ... AND pickup_end_time > NOW()" (home page, expiry sweep).
-CREATE INDEX idx_donations_status_end ON donations (status, pickup_end_time);
-CREATE INDEX idx_flags_status_created ON flags (status, created_at);
+SET @idx_sql = IF(
+    (SELECT COUNT(*) FROM information_schema.statistics
+     WHERE table_schema = DATABASE()
+       AND table_name = 'donations'
+       AND index_name = 'idx_donations_status_end') = 0,
+    'CREATE INDEX idx_donations_status_end ON donations (status, pickup_end_time)',
+    'SELECT 1'
+);
+PREPARE idx_stmt FROM @idx_sql;
+EXECUTE idx_stmt;
+DEALLOCATE PREPARE idx_stmt;
+
+SET @idx_sql = IF(
+    (SELECT COUNT(*) FROM information_schema.statistics
+     WHERE table_schema = DATABASE()
+       AND table_name = 'flags'
+       AND index_name = 'idx_flags_status_created') = 0,
+    'CREATE INDEX idx_flags_status_created ON flags (status, created_at)',
+    'SELECT 1'
+);
+PREPARE idx_stmt FROM @idx_sql;
+EXECUTE idx_stmt;
+DEALLOCATE PREPARE idx_stmt;
