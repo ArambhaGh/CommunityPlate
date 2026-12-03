@@ -3,14 +3,21 @@ require_once __DIR__ . '/bootstrap.php';
 
 // Credentials default to a stock XAMPP install. Override via environment variables or config/local.php.
 if (!defined('DB_TYPE')) {
-    if (getenv('DATABASE_URL')) {
-        $db_url = parse_url(getenv('DATABASE_URL'));
-        define('DB_TYPE', 'pgsql');
+    $database_url = getenv('DATABASE_URL');
+
+    if ($database_url) {
+        $db_url = parse_url($database_url);
+
+        if ($db_url === false || ($db_url['scheme'] ?? '') !== 'mysql') {
+            throw new RuntimeException('Invalid MySQL DATABASE_URL configuration.');
+        }
+
+        define('DB_TYPE', 'mysql');
         define('DB_HOST', $db_url['host'] ?? 'localhost');
-        define('DB_USER', $db_url['user'] ?? 'postgres');
-        define('DB_PASS', $db_url['pass'] ?? '');
-        define('DB_NAME', ltrim($db_url['path'] ?? '/postgres', '/'));
-        define('DB_PORT', $db_url['port'] ?? 5432);
+        define('DB_USER', rawurldecode($db_url['user'] ?? ''));
+        define('DB_PASS', rawurldecode($db_url['pass'] ?? ''));
+        define('DB_NAME', ltrim($db_url['path'] ?? '', '/'));
+        define('DB_PORT', $db_url['port'] ?? 3306);
     } else {
         define('DB_TYPE', 'mysql');
         define('DB_HOST', getenv('DB_HOST') ?: 'localhost');
