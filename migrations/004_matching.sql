@@ -32,8 +32,8 @@ INSERT IGNORE INTO matching_config (config_key, config_value, description) VALUE
 -- a rule the DATABASE enforces, even if two requests race each other.
 CREATE TABLE IF NOT EXISTS matches (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-    donation_id {{donations.id}} NOT NULL,
-    recipient_id {{recipients.id}} NOT NULL,
+    donation_id INT NOT NULL,
+    recipient_id INT NOT NULL,
     origin VARCHAR(20) NOT NULL DEFAULT 'algorithm',
     status VARCHAR(20) NOT NULL DEFAULT 'suggested',
     rank_position SMALLINT UNSIGNED NULL,
@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS matches (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     responded_at DATETIME NULL,
-    accepted_donation_id {{donations.id}} GENERATED ALWAYS AS (CASE WHEN status = 'accepted' THEN donation_id ELSE NULL END) STORED,
+    accepted_donation_id INT GENERATED ALWAYS AS (CASE WHEN status = 'accepted' THEN donation_id ELSE NULL END) STORED,
     UNIQUE KEY uq_matches_donation_recipient (donation_id, recipient_id),
     UNIQUE KEY uq_matches_one_accepted (accepted_donation_id),
     KEY idx_matches_recipient_status (recipient_id, status),
