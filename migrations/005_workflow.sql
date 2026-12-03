@@ -11,10 +11,10 @@
 -- Nothing is deleted. Requires MariaDB 10.2+.
 
 ALTER TABLE donations
-    ADD COLUMN IF NOT EXISTS lifecycle_status VARCHAR(20) NOT NULL DEFAULT 'created';
+    ADD COLUMN lifecycle_status VARCHAR(20) NOT NULL DEFAULT 'created';
 
 ALTER TABLE donations
-    ADD CONSTRAINT IF NOT EXISTS chk_donations_lifecycle CHECK (lifecycle_status IN
+    ADD CONSTRAINT chk_donations_lifecycle CHECK (lifecycle_status IN
         ('created', 'pending', 'matched', 'accepted', 'pickup_scheduled', 'picked_up', 'delivered', 'completed', 'rejected', 'cancelled', 'expired'));
 
 UPDATE donations SET lifecycle_status = 'pending' WHERE lifecycle_status = 'created' AND status = 'approved';
@@ -28,7 +28,7 @@ CREATE INDEX idx_donations_lifecycle_end ON donations (lifecycle_status, pickup_
 
 -- A recipient can now also withdraw after accepting ('withdrawn': counts against its reliability) and a donation
 -- can be cancelled under an accepted match ('cancelled': not the recipient's fault). 'rejected' = declined before accepting.
-ALTER TABLE matches DROP CONSTRAINT IF EXISTS chk_matches_status;
+ALTER TABLE matches DROP CHECK chk_matches_status;
 ALTER TABLE matches ADD CONSTRAINT chk_matches_status CHECK (status IN ('suggested', 'accepted', 'rejected', 'withdrawn', 'cancelled', 'expired'));
 
 -- Every lifecycle change, who made it and when. Used for the timeline and for measuring matching time.
