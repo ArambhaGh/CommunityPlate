@@ -24,7 +24,7 @@ UPDATE donations d SET d.lifecycle_status = 'matched'
 UPDATE donations SET lifecycle_status = 'expired' WHERE lifecycle_status = 'created' AND status = 'expired';
 UPDATE donations SET lifecycle_status = 'rejected' WHERE lifecycle_status = 'created' AND status = 'denied';
 
-CREATE INDEX IF NOT EXISTS idx_donations_lifecycle_end ON donations (lifecycle_status, pickup_end_time);
+CREATE INDEX idx_donations_lifecycle_end ON donations (lifecycle_status, pickup_end_time);
 
 -- A recipient can now also withdraw after accepting ('withdrawn': counts against its reliability) and a donation
 -- can be cancelled under an accepted match ('cancelled': not the recipient's fault). 'rejected' = declined before accepting.

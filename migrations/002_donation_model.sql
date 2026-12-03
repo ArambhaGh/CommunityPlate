@@ -50,4 +50,4 @@ UPDATE donations SET diet_type = CASE
     END
     WHERE diet_type IS NULL;
 
-CREATE INDEX IF NOT EXISTS idx_donations_status_expires ON donations (status, expires_at);
+CREATE INDEX idx_donations_status_expires ON donations (status, expires_at);

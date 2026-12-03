@@ -1,6 +1,6 @@
 -- 001: login throttling, audit trail and an index for the hot listing query.
 -- Purely additive: no existing table or row is changed (CREATE ... IF NOT EXISTS only).
--- Requires MariaDB 10.2+ (bundled with XAMPP). MySQL does not support CREATE INDEX IF NOT EXISTS.
+-- Uses standard CREATE INDEX syntax supported by MySQL and MariaDB.
 
 -- Failed and successful logins, used to rate-limit password guessing.
 -- 'identifier' is the email/username typed, even if no such account exists, so lockouts leak nothing.
@@ -35,5 +35,5 @@ CREATE TABLE IF NOT EXISTS audit_log (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Serves "WHERE status = ... AND pickup_end_time > NOW()" (home page, expiry sweep).
-CREATE INDEX IF NOT EXISTS idx_donations_status_end ON donations (status, pickup_end_time);
-CREATE INDEX IF NOT EXISTS idx_flags_status_created ON flags (status, created_at);
+CREATE INDEX idx_donations_status_end ON donations (status, pickup_end_time);
+CREATE INDEX idx_flags_status_created ON flags (status, created_at);

@@ -37,6 +37,6 @@ ALTER TABLE donors
     ADD CONSTRAINT IF NOT EXISTS chk_donors_location_pair CHECK ((latitude IS NULL) = (longitude IS NULL));
 
 -- Used later to discard far-away candidates with a bounding box before computing exact distances.
-CREATE INDEX IF NOT EXISTS idx_recipients_location ON recipients (latitude, longitude);
-CREATE INDEX IF NOT EXISTS idx_recipients_active ON recipients (is_active, is_verified);
-CREATE INDEX IF NOT EXISTS idx_donors_location ON donors (latitude, longitude);
+CREATE INDEX idx_recipients_location ON recipients (latitude, longitude);
+CREATE INDEX idx_recipients_active ON recipients (is_active, is_verified);
+CREATE INDEX idx_donors_location ON donors (latitude, longitude);
