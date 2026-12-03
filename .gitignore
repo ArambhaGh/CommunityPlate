@@ -1,0 +1,18 @@
+node_modules/
+web/node_modules/
+web/dist/
+.env
+.env.*
+!.env.example
+vendor/
+.DS_Store
+*.log
+web/tsconfig.tsbuildinfo
+tools/seed_demo_*.php
+config/local.php
+
+# Local Expo development data
+mobile/.expo/
+
+# Demo database records
+tests/fixtures/legacy_seed.sql
