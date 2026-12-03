@@ -47,9 +47,9 @@ function getDbConnection()
             $conn = new PDO($dsn, DB_USER, DB_PASS, $options);
         } else {
             $dsn = "mysql:host=" . DB_HOST . ";port=" . DB_PORT . ";dbname=" . DB_NAME . ";charset=utf8mb4";
-            // Make NOW() agree with PHP's timezone.
-            $options[PDO::MYSQL_ATTR_INIT_COMMAND] = "SET time_zone = '" . APP_DB_TZ_OFFSET . "'";
             $conn = new PDO($dsn, DB_USER, DB_PASS, $options);
+            // Set the database session timezone after connecting.
+            $conn->exec("SET time_zone = '" . APP_DB_TZ_OFFSET . "'");
         }
     } catch (PDOException $e) {
         // Log the real reason; never show connection details to visitors.
