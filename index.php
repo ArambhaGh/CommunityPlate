@@ -1,9 +1,9 @@
 <?php
 /** Community Plate API v1. All writes are validated and role-scoped; workflow changes delegate to DonationWorkflow. */
-require_once __DIR__ . '/../../config/database.php';
-require_once __DIR__ . '/../../config/helpers.php';
-require_once __DIR__ . '/../../src/Services/DonationWorkflow.php';
-require_once __DIR__ . '/../../src/Services/AnalyticsService.php';
+require_once __DIR__ . '/config/database.php';
+require_once __DIR__ . '/config/helpers.php';
+require_once __DIR__ . '/src/Services/DonationWorkflow.php';
+require_once __DIR__ . '/src/Services/AnalyticsService.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
