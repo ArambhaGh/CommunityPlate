@@ -60,7 +60,66 @@ export default function App(){
    else if(u.role==='recipient'){const [m,a,st]=await Promise.all([request<{data:Donation[]}>('/recipient/matches'),request<{data:Donation[]}>('/recipient/assignments'),request<{stats:any}>('/dashboard')]);setItems(m.data);setAssignments(a.data);setAnalytics({stats:st.stats});}
    else {const [d,a,r,f]=await Promise.all([request<{data:Donation[]}>('/admin/donations'),request('/admin/analytics'),request<{data:any[]}>('/admin/recipients'),request<{data:any[]}>('/admin/flags')]);setAdminItems(d.data);setAnalytics(a);setRecipients(r.data);setFlags(f.data);}
  }catch(e){setError((e as Error).message)}finally{setBusy(false)}};
- useEffect(()=>{refreshPublic();let active=true;let supabase:any;let subscription:any;let restoreVersion=0;const restoreSession=async(session:any)=>{const version=++restoreVersion;if(!session){if(active){setUser(null);setAuthLoading(false)}return}setAuthLoading(true);try{const r=await me();if(!active||version!==restoreVersion)return;setUser(r.user);setPage(current=>current==='login'||current==='register'?'dashboard':current);void refreshDashboard(r.user)}catch{if(!active||version!==restoreVersion)return;await supabase.auth.signOut({scope:'local'});setUser(null);setPage(current=>current==='dashboard'?'login':current)}finally{if(active&&version===restoreVersion)setAuthLoading(false)}};try{supabase=browserSupabase();const {data}=supabase.auth.onAuthStateChange((event:string)=>{if(event==='PASSWORD_RECOVERY'){setPage('reset-password');setError('');setSuccess('')}if(event==='SIGNED_OUT'){setUser(null);setItems([]);setAssignments([]);setPage(current=>current==='dashboard'?'login':current)}});subscription=data.subscription;if(new URLSearchParams(window.location.hash.slice(1)).get('type')==='recovery')setPage('reset-password');void supabase.auth.getSession().then(({data:{session},error}:any)=>{if(error)throw error;return restoreSession(session)}).catch(()=>{if(active){setUser(null);setAuthLoading(false)}})}catch{setAuthLoading(false)}return()=>{active=false;subscription?.unsubscribe()}},[]);
+ useEffect(()=>{
+  refreshPublic();
+  let active=true;
+  let supabase:any;
+  let subscription:any;
+  let restoreVersion=0;
+  const restoreSession=async(session:any)=>{
+   const version=++restoreVersion;
+   if(!session){if(active){setUser(null);setAuthLoading(false)}return}
+   setAuthLoading(true);
+   try{
+    let verified:Awaited<ReturnType<typeof me>>|null=null;
+    for(let attempt=0;attempt<3&&!verified;attempt++){
+     try{verified=await me();}
+     catch(error){
+      if(error instanceof ApiError&&(error.status===401||error.status===403))throw error;
+      if(attempt===2)throw error;
+      await new Promise(resolve=>window.setTimeout(resolve,300*(attempt+1)));
+     }
+    }
+    if(!active||version!==restoreVersion||!verified)return;
+    setError('');
+    setUser(verified.user);
+    setPage(current=>current==='reset-password'?current:'dashboard');
+    void refreshDashboard(verified.user);
+   }catch(error){
+    if(!active||version!==restoreVersion)return;
+    if(error instanceof ApiError&&(error.status===401||error.status===403)){
+     await supabase.auth.signOut({scope:'local'}).catch(()=>{});
+     setUser(null);
+     setError('Your saved session is no longer valid. Please sign in again.');
+    }else{
+     // Keep a possibly valid session. A temporary API or network failure must
+     // not erase the user's refresh token and force them to sign in again.
+     setError('We could not verify your saved session. Your sign-in was kept; refresh to try again.');
+    }
+    setPage(current=>current==='reset-password'?current:'login');
+   }finally{
+    if(active&&version===restoreVersion)setAuthLoading(false);
+   }
+  };
+  try{
+   supabase=browserSupabase();
+   const {data}=supabase.auth.onAuthStateChange((event:string)=>{
+    if(event==='PASSWORD_RECOVERY'){setPage('reset-password');setError('');setSuccess('');}
+    if(event==='SIGNED_OUT'){setUser(null);setItems([]);setAssignments([]);setPage(current=>current==='dashboard'?'login':current);}
+   });
+   subscription=data.subscription;
+   if(new URLSearchParams(window.location.hash.slice(1)).get('type')==='recovery')setPage('reset-password');
+   void supabase.auth.getSession().then(({data:{session},error}:any)=>{
+    if(error)throw error;
+    return restoreSession(session);
+   }).catch(()=>{
+    if(active){setError('We could not restore your saved session. Check your connection and try again.');setPage(current=>current==='reset-password'?current:'login');setAuthLoading(false);}
+   });
+  }catch{
+   setAuthLoading(false);
+  }
+  return()=>{active=false;subscription?.unsubscribe();};
+ },[]);
  const filtered=useMemo(()=>items.filter(x=>`${x.title} ${x.category} ${x.donor} ${x.address}`.toLowerCase().includes(search.toLowerCase())),[items,search]);
  const resendConfirmation=async(email=confirmationEmail||identifier)=>{setBusy(true);setError('');setSuccess('');try{const result=await request<{message:string}>('/auth/resend-confirmation',{method:'POST',body:JSON.stringify({email})});setConfirmationEmail(email);setSuccess(result.message)}catch(err){setError((err as Error).message)}finally{setBusy(false)}};
  const sendPasswordReset=async()=>{const email=identifier.trim().toLowerCase();setError('');setSuccess('');if(!email){setError('Enter your account email first.');return}setBusy(true);try{const {error}=await browserSupabase().auth.resetPasswordForEmail(email);if(error)throw error;setSuccess('If an account exists for that email, a password reset link has been sent. Check your inbox and spam folder.')}catch(err){setError((err as Error).message||'Could not send a password reset email.')}finally{setBusy(false)}};
