@@ -80,12 +80,12 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
     }
     if (path.startsWith('/donations/')) {
       const id = path.split('/')[2];
-      const { data, error } = await client.from('donations').select(`${donationSelect},matches(id,recipient_id,status,score,distance_km,score_breakdown,rank_position),donation_status_history(*)`).eq('id',id).single(); if (error) throw error;
+      const { data, error } = await client.from('donations').select(`${donationSelect},matches(id,recipient_id,status,score,distance_km,score_breakdown,rank_position,recipients!matches_recipient_id_fkey(organization_name,profiles(display_name))),donation_status_history(*)`).eq('id',id).single(); if (error) throw error;
       const isOwner = data.donor_id === who.id; const m = (data.matches||[]).find((x:any)=>x.recipient_id===who.id && ['accepted','suggested'].includes(x.status));
       if (!isOwner && !m && who.role !== 'admin') return fail('You do not have access to this donation',403);
       const full = isOwner || who.role==='admin' || m?.status==='accepted';
       const donation=donationShape(data,full);if(full){const {data:privateDetails,error:privateError}=await client.rpc('get_private_donation_details',{p_donation_id:id});if(privateError)throw privateError;Object.assign(donation,privateDetails,{donor_address:privateDetails?.address});}
-      return json({ donation, history: data.donation_status_history||[], matches: who.role==='admin' ? data.matches : [] });
+      return json({ donation, history: data.donation_status_history||[], matches: who.role==='admin' ? (data.matches||[]).map((match:any)=>({...match,organization_name:match.recipients?.organization_name||match.recipients?.profiles?.display_name||null})) : [] });
     }
     if (path === '/admin/donations' && who.role === 'admin') {
       let q=client.from('donations').select(donationSelect).order('created_at',{ascending:false}).limit(300); const status=req.nextUrl.searchParams.get('status'); if(status) q=q.eq('lifecycle_status',status);
