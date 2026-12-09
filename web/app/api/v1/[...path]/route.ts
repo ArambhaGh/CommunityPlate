@@ -116,8 +116,21 @@ export async function POST(req: NextRequest, context: { params: Promise<{ path: 
       const client=requestSupabase();const {data,error}=await client.auth.signUp({email:String(body.email).trim().toLowerCase(),password:body.password,options:{data:{role,name:String(body.name).trim(),phone:body.phone||'',address:String(body.address).trim(),latitude:body.latitude||'',longitude:body.longitude||'',capacity_meals:body.capacity_meals||0,max_radius_km:body.max_radius_km||15,diet_requirement:body.diet_requirement||'any',requires_nut_free:!!body.requires_nut_free,requires_dairy_free:!!body.requires_dairy_free,preferred_category_id:body.preferred_category_id||''}}});
       if(error) return fail(error.message,422);return json({ok:true,needs_confirmation:!data.session,message:data.session?'Registration successful. You can sign in.':'Registration received. Check your email to confirm your account.',user:{id:data.user?.id,role}},201);
     }
+    if(path==='/auth/resend-confirmation'){
+      const email=String(body.email||'').trim().toLowerCase();
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return fail('Enter a valid email address',422);
+      const {error}=await requestSupabase().auth.resend({type:'signup',email});
+      if(error){
+        if(error.status===429)return fail('Please wait a little before requesting another confirmation email.',429);
+        console.error('Supabase confirmation resend failed',error.code||error.status||'unknown');
+        return fail('We could not resend the email right now. Please try again later.',503);
+      }
+      return json({ok:true,message:'If this address has an unconfirmed account, a confirmation email has been sent. Check your inbox and spam folder.'});
+    }
     if(path==='/auth/login'){
-      const client=requestSupabase();const {data,error}=await client.auth.signInWithPassword({email:String(body.email||body.username||'').trim().toLowerCase(),password:String(body.password||'')});if(error||!data.user||!data.session)return fail('Invalid credentials or email not confirmed',401);
+      const client=requestSupabase();const {data,error}=await client.auth.signInWithPassword({email:String(body.email||body.username||'').trim().toLowerCase(),password:String(body.password||'')});
+      if(error?.code==='email_not_confirmed')return json({error:'Please confirm your email before signing in.',needs_confirmation:true},401);
+      if(error||!data.user||!data.session)return fail('Invalid email or password. Check your account type and try again.',401);
       const userClient=requestSupabase(data.session.access_token);const {data:profile}=await userClient.from('profiles').select('role').eq('id',data.user.id).maybeSingle();const {data:admin}=await userClient.from('admin_roles').select('user_id').eq('user_id',data.user.id).maybeSingle();const role=admin?'admin':profile?.role;
       if(!role||role!==body.role){await userClient.auth.signOut();return fail('This account does not have the selected role',403);}
       return json({token:data.session.access_token,refresh_token:data.session.refresh_token,expires_at:data.session.expires_at,token_type:'Bearer',user:{id:data.user.id,role}});

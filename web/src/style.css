@@ -22,3 +22,5 @@
 .donation-map .leaflet-container{width:100%;height:100%;font-family:'DM Sans',sans-serif}
 .map-help{margin-top:8px;color:#718078;font-size:12px;line-height:1.5}
 @media(max-width:700px){.donation-map{height:420px;min-height:360px}}
+
+.auth-resend{display:inline-block;margin-top:8px;padding:0;border:0;background:transparent;color:#214f3d;text-decoration:underline;font:600 12px 'DM Sans',sans-serif;cursor:pointer}.auth-resend:disabled{opacity:.6;cursor:wait}.auth-card .notice{line-height:1.55}.auth-card .error-msg{margin:12px 0}

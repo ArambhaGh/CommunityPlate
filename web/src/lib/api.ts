@@ -10,11 +10,18 @@ async function accessToken(){
   const token=data.session?.access_token;
   return token||'';
 }
+export class ApiError extends Error {
+  status: number;
+  needsConfirmation: boolean;
+  constructor(message: string, status: number, needsConfirmation = false) {
+    super(message); this.name = 'ApiError'; this.status = status; this.needsConfirmation = needsConfirmation;
+  }
+}
 export async function request<T=any>(path:string, options:RequestInit={}):Promise<T>{
- const token=['/auth/register','/auth/login'].includes(path)?'':await accessToken();
+ const token=['/auth/register','/auth/login','/auth/resend-confirmation'].includes(path)?'':await accessToken();
  const res=await fetch(`${API}${path}`,{...options,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`} : {}),...(options.headers||{})}});
  const data=await res.json().catch(()=>({error:'Unable to read server response'}));
- if(!res.ok)throw new Error(data.error||`Request failed (${res.status})`);
+ if(!res.ok)throw new ApiError(data.error||`Request failed (${res.status})`,res.status,!!data.needs_confirmation);
  if(path==='/auth/logout')await browserSupabase().auth.signOut();
  return data as T;
 }
