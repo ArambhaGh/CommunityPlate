@@ -1,10 +1,11 @@
-import { browserSupabase } from './supabase';
+import { browserSupabase, restoreBrowserSession } from './supabase';
 export type Role = 'donor'|'recipient'|'admin';
 export type User = {id:string|number;role:Role;name:string;email:string;verified?:boolean;active?:boolean};
 export type Donation = {id:string|number;title:string;description:string;donor:string;address:string;category:string;quantity:number|string|null;unit:string;diet:string;storage:string;pickup_start:string;pickup_end:string;expires_at:string|null;status:string;score?:number;distance_km?:number;score_breakdown?:any;scheduled_at?:string|null;latitude?:number|null;longitude?:number|null};
 export type Notice = {id:number;type:string;message:string;link:string|null;is_read:boolean|number;created_at:string};
 const API = '/api/v1';
 async function accessToken(){
+  await restoreBrowserSession();
   const {data,error}=await browserSupabase().auth.getSession();
   if(error)throw error;
   const token=data.session?.access_token;

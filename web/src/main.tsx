@@ -1,7 +1,7 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {ArrowRight,ArrowUpRight,Leaf,Menu,MapPin,Clock3,PackageCheck,ShieldCheck,Users,Utensils,LogOut,Plus,Search,CheckCircle2,HandHeart,Bell,RefreshCw,ChevronRight,HeartHandshake,Eye,EyeOff,LoaderCircle} from 'lucide-react';
 import {ApiError,login,me,donations,request} from './lib/api';
-import {browserSupabase} from './lib/supabase';
+import {browserSupabase,restoreBrowserSession} from './lib/supabase';
 import type {User,Donation,Notice,Role} from './lib/api';
 import './style.css';
 
@@ -109,7 +109,7 @@ export default function App(){
    });
    subscription=data.subscription;
    if(new URLSearchParams(window.location.hash.slice(1)).get('type')==='recovery')setPage('reset-password');
-   void supabase.auth.getSession().then(({data:{session},error}:any)=>{
+   void restoreBrowserSession().then(()=>supabase.auth.getSession()).then(({data:{session},error}:any)=>{
     if(error)throw error;
     return restoreSession(session);
    }).catch(()=>{
