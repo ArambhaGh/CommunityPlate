@@ -7,7 +7,7 @@ $checks = array(
     'uses workflow service for state transitions' => strpos($api, 'new DonationWorkflow($db)') !== false,
     'provides admin moderation endpoints' => strpos($api, '/admin/donations/') !== false,
     'provides recipient matching and assignments' => strpos($api, '/recipient/matches') !== false && strpos($api, '/recipient/assignments') !== false,
-    'masks public donor coordinates' => strpos($api, "'latitude'=>null, 'longitude'=>null") !== false,
+    'masks public donor coordinates' => strpos($api, "'latitude'=>!empty(") !== false && strpos($api, '_share_coordinates') !== false,
     'rate-limits API login attempts' => strpos($api, 'api_login_locked') !== false && strpos($api, 'api_login_record') !== false,
     'has notification and profile endpoints' => strpos($api, '/notifications') !== false && strpos($api, "'/profile'") !== false,
     'does not reveal donor location before acceptance' => strpos($api, '$shareLocation') !== false && strpos($api, "'Location shared after acceptance'") !== false,

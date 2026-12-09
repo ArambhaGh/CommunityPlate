@@ -1,14 +1,29 @@
-const API = import.meta.env.VITE_API_BASE || '/api/v1';
+import { browserSupabase } from './supabase';
 export type Role = 'donor'|'recipient'|'admin';
-export type User = {id:number;role:Role;name:string;email:string;verified?:boolean;active?:boolean};
-export type Donation = {id:number;title:string;description:string;donor:string;address:string;category:string;quantity:number|string|null;unit:string;diet:string;storage:string;pickup_start:string;pickup_end:string;expires_at:string|null;status:string;score?:number;distance_km?:number;score_breakdown?:any;scheduled_at?:string|null;latitude?:number|null;longitude?:number|null};
-export type Notice = {id:number;type:string;message:string;link:string|null;is_read:number;created_at:string};
-export function getToken(){return localStorage.getItem('cp_token')||''}
-export async function request<T=any>(path:string, options:RequestInit={}):Promise<T>{
- const res=await fetch(`${API}${path}`,{...options,headers:{'Content-Type':'application/json',...(getToken()?{Authorization:`Bearer ${getToken()}`} : {}),...(options.headers||{})}});
- const data=await res.json().catch(()=>({error:'Unable to read server response'}));
- if(!res.ok)throw new Error(data.error||`Request failed (${res.status})`);return data as T;
+export type User = {id:string|number;role:Role;name:string;email:string;verified?:boolean;active?:boolean};
+export type Donation = {id:string|number;title:string;description:string;donor:string;address:string;category:string;quantity:number|string|null;unit:string;diet:string;storage:string;pickup_start:string;pickup_end:string;expires_at:string|null;status:string;score?:number;distance_km?:number;score_breakdown?:any;scheduled_at?:string|null;latitude?:number|null;longitude?:number|null};
+export type Notice = {id:number;type:string;message:string;link:string|null;is_read:boolean|number;created_at:string};
+const API = '/api/v1';
+async function accessToken(){
+  const {data,error}=await browserSupabase().auth.getSession();
+  if(error)throw error;
+  const token=data.session?.access_token;
+  return token||'';
 }
-export async function login(identifier:string,password:string,role:Role){const body:any={password,role,device:'Community Plate web'};body[role==='admin'?'username':'email']=identifier;const data=await request<{token:string;user:{id:number;role:Role}}>('/auth/login',{method:'POST',body:JSON.stringify(body)});localStorage.setItem('cp_token',data.token);return data;}
-export async function me(){return request<{user:User}>('/auth/me')}
-export async function donations(){return request<{data:Donation[]}>('/donations')}
+export async function request<T=any>(path:string, options:RequestInit={}):Promise<T>{
+ const token=['/auth/register','/auth/login'].includes(path)?'':await accessToken();
+ const res=await fetch(`${API}${path}`,{...options,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`} : {}),...(options.headers||{})}});
+ const data=await res.json().catch(()=>({error:'Unable to read server response'}));
+ if(!res.ok)throw new Error(data.error||`Request failed (${res.status})`);
+ if(path==='/auth/logout')await browserSupabase().auth.signOut();
+ return data as T;
+}
+export async function login(identifier:string,password:string,role:Role){
+ const body:any={password,role,device:'Community Plate web'};body[role==='admin'?'username':'email']=identifier;
+ const data=await request<{token:string;refresh_token:string;user:{id:string;role:Role}}>('/auth/login',{method:'POST',body:JSON.stringify(body)});
+ const {error}=await browserSupabase().auth.setSession({access_token:data.token,refresh_token:data.refresh_token});
+ if(error)throw error;
+ return data;
+}
+export async function me(){return request<{user:User}>('/auth/me');}
+export async function donations(){return request<{data:Donation[]}>('/donations');}
