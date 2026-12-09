@@ -41,7 +41,7 @@ Use a fresh Supabase project and test accounts first. The legacy Vite client is 
 1. Import `ArambhaGh/CommunityPlate` from GitHub after the feature branch has been reviewed and merged.
 2. Set the Vercel project root directory to `web` so Vercel reads the Next.js package and lockfile.
 3. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` (the publishable key) as Vercel environment variables for Preview and Production.
-4. Deploy a Preview first. Verify sign-up, login for donor/recipient/admin, donation creation and approval, matching, accept/decline, pickup/delivery/completion, notifications, admin CSV tools, leaderboard, and the ML demo.
+4. Deploy a Preview first. Verify sign-up, login for donor/recipient/admin, donation creation and approval, ranked NGO recommendations, accept/decline, pickup/delivery/completion, notifications, admin CSV tools, and the live leaderboard.
 5. Promote to Production after Preview workflows pass with RLS enabled and any data migration is reconciled.
 
 The web API does not need a Supabase service-role key. Never place a service-role/secret key in `NEXT_PUBLIC_*` variables or browser code.
@@ -50,6 +50,7 @@ The web API does not need a Supabase service-role key. Never place a service-rol
 
 - Matching remains operational with the explainable weighted score immediately.
 - Completed matches are the positive class. Declined and withdrawn suggestions are the negative class.
-- The public **ML demo** page produces 100 deterministic synthetic examples, an 80/20 train/test split, test metrics, a CSV download, and an illustrative leaderboard. It does not write to Supabase.
+- Admin approval displays the top eligible NGO and ranked alternatives. If the production model is not trained, the explainable weighted score is used.
+- When the database has no active listings, the site shows clearly labelled showcase data. Admin can run the matching flow against those examples; it uses a synthetic logistic model trained on generated examples, and the action remains in that browser rather than writing fabricated outcomes to Supabase.
 - Admin > Analytics shows production model status and lets an administrator train only from recorded completed and declined/withdrawn match outcomes.
 - Production logistic regression remains disabled until the database has at least 20 valid outcomes, including at least 5 positive and 5 negative examples.

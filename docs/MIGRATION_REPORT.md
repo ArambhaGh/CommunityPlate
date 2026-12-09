@@ -13,7 +13,7 @@
 | Website | React/Vite app with role dashboards and maps | React/Vite refinement and production bundle | Existing UI is preserved and mounted in Next App Router; Vite commands remain available for legacy use. |
 | API | PHP API with bearer tokens and MariaDB workflow service | PHP API hardening, location safety, workflow repair | Core API contract is reimplemented as Next route handlers and Supabase Auth/Postgres calls. PHP files remain for the XAMPP edition. |
 | Matching | Explainable weighted engine and hard eligibility rules | OutcomeRankingModel logistic regression | Matching weights and constraints are retained in Postgres. The logistic regression model is ported to TypeScript and only trains on recorded real outcomes. |
-| ML demo | No separated supervised model UI | Deterministic synthetic logistic regression demo | Public ML demo generates 100 clearly marked synthetic examples, trains on 80, evaluates on 20, exports the data, and shows a simulated leaderboard. It writes no records and cannot read or modify production outcomes or model coefficients. |
+| Matching model | No separated supervised model UI | Deterministic synthetic logistic regression demo | Admin approval now returns ranked, eligible organisations with scores and explanations. Real donations use the trained production model when enough real outcomes exist, otherwise the explainable weighted score. Empty databases get clearly marked showcase listings; their synthetic logistic ranking is isolated from Supabase outcomes and the live leaderboard. |
 | Donation workflow | Transactional lifecycle and race-safe single acceptance | Workflow schema repair and additional checks | Supabase RPC performs workflow transitions transactionally and the partial unique index prevents multiple accepted recipients. |
 | Leaderboard | PHP leaderboard based on completed donations | Similar legacy PHP view | Public Next API and React page aggregate completed records from Postgres. |
 | Admin data tools | PHP admin CRUD and React moderation | Added demo account and repair tools | Admin dashboard now has moderation, analytics, reporting, CSV import/export, search, and safe archive/update tools. |
@@ -28,6 +28,7 @@
 - The API uses Supabase Auth access tokens and caller-scoped PostgREST requests. It does not use a service-role key in the web runtime.
 - Row-level policies limit data by user role. Exact donor location and pickup instructions are returned only to the donor, an accepted recipient, or an administrator.
 - ML training records only completed matches as positive examples and declined/withdrawn matches as negative examples. Training requires at least 20 examples and 5 in each class. Before that, the weighted explainable ranker remains active.
+- When the database has no live listings, the API supplies sample listings, organisations, moderation cases, analytics and a separate showcase leaderboard. Sample approvals are saved in the current browser only and never write synthetic records to Supabase or the production impact leaderboard.
 
 ## Supabase deployment status
 

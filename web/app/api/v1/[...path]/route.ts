@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { User } from '@supabase/supabase-js';
 import { requestSupabase } from '../../../../src/lib/supabase';
-import { classroomDemo, modelStatus, train } from '../../../../src/lib/outcome-model';
+import { modelStatus, train } from '../../../../src/lib/outcome-model';
+import { DEMO_DONATIONS, DEMO_FLAGS, DEMO_LEADERBOARD, DEMO_ORGANISATIONS, demoApprovalResult, publicDemoDonation } from '../../../../src/lib/demo-workspace';
 
 type Actor = { id: string; role: 'donor'|'recipient'|'admin'; name: string; email: string };
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -23,20 +24,22 @@ function donationShape(row: any, fullLocation = false) {
   const donor = row.donor_profiles;
   return { id: row.id, title: row.description, description: row.description, donor: donor?.business_name || 'Community donor', address: fullLocation ? donor?.address : 'Location shared after acceptance', category: row.food_categories?.name || 'Food', quantity: row.quantity_value, unit: row.quantity_unit || '', diet: row.diet_type || 'not_specified', storage: row.storage_condition || 'not_specified', pickup_start: row.pickup_start_time, pickup_end: row.pickup_end_time, expires_at: row.expires_at, status: row.lifecycle_status, latitude: fullLocation ? donor?.latitude : null, longitude: fullLocation ? donor?.longitude : null };
 }
-function publicDonationShape(row:any){return {id:row.id,title:row.description,description:row.description,donor:row.donor_name||'Community donor',address:'Approximate area only',category:row.category||'Food',quantity:row.quantity_value,unit:row.quantity_unit||'',diet:row.diet_type||'not_specified',storage:row.storage_condition||'not_specified',pickup_start:row.pickup_start_time,pickup_end:row.pickup_end_time,expires_at:row.expires_at,status:row.lifecycle_status,contains_nuts:row.contains_nuts,contains_dairy:row.contains_dairy,latitude:row.approx_latitude,longitude:row.approx_longitude};}
+function publicDonationShape(row:any){return {id:row.id,title:row.description,description:row.description,donor:row.donor_name||'Community donor',address:row.is_demo?'Approximate area · demo listing':'Approximate area only',category:row.category||'Food',quantity:row.quantity_value,unit:row.quantity_unit||'',diet:row.diet_type||'not_specified',storage:row.storage_condition||'not_specified',pickup_start:row.pickup_start_time,pickup_end:row.pickup_end_time,expires_at:row.expires_at,status:row.lifecycle_status,contains_nuts:row.contains_nuts,contains_dairy:row.contains_dairy,latitude:row.approx_latitude,longitude:row.approx_longitude,is_demo:Boolean(row.is_demo)};}
+function adminDemoDonation(row:any){return {id:row.id,title:row.title,description:row.description,donor:row.donor,address:row.address,category:row.category,quantity:row.quantity,unit:row.unit,diet:row.diet,storage:row.storage,pickup_start:row.pickup_start,pickup_end:row.pickup_end,expires_at:row.expires_at,status:row.status,latitude:row.latitude,longitude:row.longitude,is_demo:true};}
 const donationSelect = 'id,donor_id,description,food_category_id,quantity_value,quantity_unit,contains_nuts,contains_dairy,diet_type,storage_condition,pickup_start_time,pickup_end_time,expires_at,lifecycle_status,created_at,updated_at,food_categories(name),donor_profiles(business_name,address,latitude,longitude)';
 
 export async function GET(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   try {
     const { path: parts } = await context.params; const path = `/${parts.join('/')}`; const a = await actor(req);
     if (path === '/health') return json({ ok: true, service: 'Community Plate API', version: 'v2-supabase' });
-    if (path === '/demo/ml') return json(classroomDemo());
-    if (path === '/leaderboard') { const {data,error}=await requestSupabase().rpc('get_donor_leaderboard');if(error)throw error;return json({data:data||[]}); }
+    if (path === '/leaderboard') { const {data,error}=await requestSupabase().rpc('get_donor_leaderboard');if(error)throw error;return json({data:data||[],demo_data:!data?.length?DEMO_LEADERBOARD:[]}); }
     if (path === '/donations') {
       const client = a?.client || requestSupabase();
       const { data, error } = await client.rpc('get_public_donations',{p_donation_id:null});
-      if (error) throw error; return json({ data: (data || []).map(publicDonationShape) });
+      if (error) throw error; const live=(data||[]).map(publicDonationShape);return json({ data: live.length?live:DEMO_DONATIONS.filter(d=>['pending','matched'].includes(d.status)).map(d=>publicDonationShape(publicDemoDonation(d))),demo_mode:live.length===0 });
     }
+    const demoDetail=path.match(/^\/donations\/(demo-donation-[^/]+)$/);
+    if(demoDetail){const d=DEMO_DONATIONS.find(row=>row.id===demoDetail[1]);if(!d)return fail('Donation not found',404);return json({donation:adminDemoDonation(d),history:[{id:'demo-history-1',to_status:d.status,actor_role:'system',note:'Sample record for a guided product demonstration.',created_at:d.pickup_start}],matches:[]});}
     const publicDetail=path.match(/^\/donations\/([^/]+)$/);
     if(!a&&publicDetail){const {data,error}=await requestSupabase().rpc('get_public_donations',{p_donation_id:publicDetail[1]}).maybeSingle();if(error)throw error;if(!data)return fail('Donation not found',404);return json({donation:publicDonationShape(data),history:[],matches:[]});}
     if (!a) return fail('Authentication required', 401);
@@ -90,18 +93,20 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
     }
     if (path === '/admin/donations' && who.role === 'admin') {
       let q=client.from('donations').select(donationSelect).order('created_at',{ascending:false}).limit(300); const status=req.nextUrl.searchParams.get('status'); if(status) q=q.eq('lifecycle_status',status);
-      const {data,error}=await q;if(error)throw error;return json({data:(data||[]).map((d:any)=>donationShape(d,true))});
+      const {data,error}=await q;if(error)throw error;const live=(data||[]).map((d:any)=>donationShape(d,true));return json({data:live.length?live:DEMO_DONATIONS.map(adminDemoDonation),demo_mode:live.length===0});
     }
-    if (path === '/admin/recipients' && who.role === 'admin') { const {data,error}=await client.from('recipients').select('*,profiles!inner(display_name,email,phone)').order('created_at',{ascending:false});if(error)throw error;return json({data:(data||[]).map((x:any)=>({...x,display_name:x.profiles.display_name,email:x.profiles.email,phone:x.profiles.phone}))}); }
-    if (path === '/admin/flags' && who.role === 'admin') { const {data,error}=await client.from('flags').select('*').order('created_at',{ascending:false}).limit(200);if(error)throw error;return json({data:data||[]}); }
+    if (path === '/admin/recipients' && who.role === 'admin') { const {data,error}=await client.from('recipients').select('*,profiles!inner(display_name,email,phone)').order('created_at',{ascending:false});if(error)throw error;const live=(data||[]).map((x:any)=>({...x,display_name:x.profiles.display_name,email:x.profiles.email,phone:x.profiles.phone}));return json({data:live.length?live:DEMO_ORGANISATIONS.map(r=>({user_id:r.id,id:r.id,organization_name:r.name,display_name:r.name,email:r.email,phone:'Demo record',address:r.address,latitude:r.latitude,longitude:r.longitude,capacity_meals:r.capacity_meals,max_radius_km:r.max_radius_km,diet_requirement:r.diet_requirement,is_verified:r.is_verified,is_active:r.is_active,is_demo:true})),demo_mode:live.length===0}); }
+    if (path === '/admin/flags' && who.role === 'admin') { const {data,error}=await client.from('flags').select('*').order('created_at',{ascending:false}).limit(200);if(error)throw error;return json({data:data?.length?data:DEMO_FLAGS,demo_mode:!data?.length}); }
     if (path === '/admin/data' && who.role === 'admin') {
       const table=req.nextUrl.searchParams.get('table')||'food_categories';const allowed=['donations','recipients','food_categories','flags','matching_config'];if(!allowed.includes(table))return fail('Unsupported data table',422);
-      const sort=table==='matching_config'?'config_key':table==='food_categories'?'name':'created_at';const select=table==='donations'?donationSelect.replace(',food_categories(name),donor_profiles(business_name,address,latitude,longitude)',''): '*';const {data,error}=await client.from(table).select(select).order(sort,{ascending:false}).limit(1000);if(error)throw error;return json({table,data:data||[]});
+      const sort=table==='matching_config'?'config_key':table==='food_categories'?'name':'created_at';const select=table==='donations'?donationSelect.replace(',food_categories(name),donor_profiles(business_name,address,latitude,longitude)',''): '*';const {data,error}=await client.from(table).select(select).order(sort,{ascending:false}).limit(1000);if(error)throw error;const empty=!(data||[]).length;return json({table,data:empty&&table==='donations'?DEMO_DONATIONS.map(adminDemoDonation):data||[],demo_mode:empty});
     }
     if (path === '/admin/analytics' && who.role === 'admin') {
       const [donations,recipients,donors,flags]=await Promise.all([client.from('donations').select('id,lifecycle_status'),client.from('recipients').select('user_id,is_verified'),client.from('donor_profiles').select('user_id'),client.from('flags').select('id,status')]);
       for(const r of [donations,recipients,donors,flags])if(r.error)throw r.error;
       const ds=donations.data||[],rs=recipients.data||[],fs=flags.data||[];const states:Record<string,number>={};ds.forEach((d:any)=>states[d.lifecycle_status]=(states[d.lifecycle_status]||0)+1);const completed=states.completed||0;
+      const empty=!ds.length&&!rs.length&&!(donors.data||[]).length&&!fs.length;
+      if(empty){const demoStates:Record<string,number>={};DEMO_DONATIONS.forEach(d=>demoStates[d.status]=(demoStates[d.status]||0)+1);const demoCompleted=demoStates.completed||0;return json({demo_mode:true,overview:{donors:2,organisations:DEMO_ORGANISATIONS.length,food_recovered:demoCompleted*45},accounts:{donors:2,recipients:DEMO_ORGANISATIONS.length,verified_recipients:DEMO_ORGANISATIONS.length},donations:{total:DEMO_DONATIONS.length,completed:demoCompleted,awaiting_approval:demoStates.created||0,available:(demoStates.pending||0)+(demoStates.matched||0),by_state:demoStates,completion_rate:demoCompleted/DEMO_DONATIONS.length},flags:{pending:DEMO_FLAGS.filter(f=>f.status==='pending').length}});}
       return json({overview:{donors:donors.data?.length||0,organisations:rs.length,food_recovered:completed},accounts:{donors:donors.data?.length||0,recipients:rs.length,verified_recipients:rs.filter((r:any)=>r.is_verified).length},donations:{total:ds.length,completed,awaiting_approval:states.created||0,available:states.pending||0,by_state:states,completion_rate:ds.length?completed/ds.length:null},flags:{pending:fs.filter((f:any)=>f.status==='pending').length}});
     }
     return fail('Route not found',404);
@@ -147,7 +152,6 @@ export async function POST(req: NextRequest, context: { params: Promise<{ path: 
       if(action==='create'&&table==='food_categories'){const {error}=await client.from(table).insert({name:String(data.name||'').trim(),is_active:data.is_active!==false});if(error)throw error;return json({ok:true},201);}
       return fail('Unsupported data operation',422);
     }
-    if(path==='/admin/ml/demo'&&who.role==='admin')return json(classroomDemo());
     if(path==='/admin/ml/train'&&who.role==='admin'){
       const {data:rows,error}=await client.from('ml_outcomes').select('outcome,features').limit(5000);if(error)throw error;
       const result=train(rows||[]);if(!result.ready)return json({trained:false,message:'More completed and declined matches are needed before training.',...result});
@@ -183,10 +187,23 @@ async function performAction(client: ReturnType<typeof requestSupabase>, who: Ac
   if (!['donor','recipient','admin'].includes(who.role)) return fail('This action is not allowed for your account',403);
   const actionName=action.replace(/^admin-/,'');
   if (!['approve','reject','accept','decline','schedule-pickup','picked-up','delivered','complete','cancel','withdraw','rematch'].includes(actionName)) return fail('Unknown workflow action',404);
+  if(id.startsWith('demo-donation-')){
+    if(who.role!=='admin'||!['approve','reject','rematch'].includes(actionName))return fail('Demo listings can only be reviewed by an administrator',403);
+    if(actionName==='reject')return json({ok:true,demo_mode:true,status:'rejected',message:'Demo listing rejected in this browser showcase. No database record was changed.'});
+    const result=demoApprovalResult(id);return result?json(result):fail('Demo listing not found',404);
+  }
   const {data,error}=await client.rpc('transition_donation',{p_donation_id:id,p_action:actionName,p_scheduled_at:body.scheduled_at||null,p_note:body.reason||null});
   if(error){
     const status=error.code==='42501'?403:error.message.includes('not found')?404:error.message.includes('not allowed')||error.message.includes('Cannot')?409:422;
     return fail(error.message,status);
   }
-  return json(data||{ok:true});
+  const response:any=data||{ok:true};
+  if(who.role==='admin'&&['approve','rematch'].includes(actionName)&&response.matches!==undefined){
+    const {data:matches,error:matchError}=await client.from('matches').select('id,recipient_id,status,score,distance_km,rank_position,score_breakdown,recipients(organization_name)').eq('donation_id',id).eq('status','suggested').order('rank_position').limit(10);
+    if(matchError)throw matchError;
+    response.recommendations=(matches||[]).map((m:any)=>({id:m.id,recipient_id:m.recipient_id,organization_name:m.recipients?.organization_name||'Verified organisation',status:m.status,score:Number(m.score),distance_km:Number(m.distance_km),rank_position:m.rank_position,score_breakdown:m.score_breakdown}));
+    response.top_recommendation=response.recommendations[0]||null;
+    response.matching_method=response.recommendations[0]?.score_breakdown?.method||'explainable_weighted_score';
+  }
+  return json(response);
 }
