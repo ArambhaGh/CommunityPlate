@@ -30,6 +30,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
   try {
     const { path: parts } = await context.params; const path = `/${parts.join('/')}`; const a = await actor(req);
     if (path === '/health') return json({ ok: true, service: 'Community Plate API', version: 'v2-supabase' });
+    if (path === '/demo/ml') return json(classroomDemo());
     if (path === '/leaderboard') { const {data,error}=await requestSupabase().rpc('get_donor_leaderboard');if(error)throw error;return json({data:data||[]}); }
     if (path === '/donations') {
       const client = a?.client || requestSupabase();

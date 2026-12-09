@@ -50,5 +50,6 @@ The web API does not need a Supabase service-role key. Never place a service-rol
 
 - Matching remains operational with the explainable weighted score immediately.
 - Completed matches are the positive class. Declined and withdrawn suggestions are the negative class.
-- Admin > Analytics exposes the model status, a training action, and a synthetic classroom demo.
+- The public **ML demo** page produces 100 deterministic synthetic examples, an 80/20 train/test split, test metrics, a CSV download, and an illustrative leaderboard. It does not write to Supabase.
+- Admin > Analytics shows production model status and lets an administrator train only from recorded completed and declined/withdrawn match outcomes.
 - Production logistic regression remains disabled until the database has at least 20 valid outcomes, including at least 5 positive and 5 negative examples.

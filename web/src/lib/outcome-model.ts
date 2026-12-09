@@ -45,12 +45,20 @@ export function train(rows: Array<{outcome:boolean;features:unknown}>) {
 }
 
 export function classroomDemo() {
-  const samples:Sample[]=Array.from({length:100},(_,i)=>{
+  const examples=Array.from({length:100},(_,i)=>{
     const x=FEATURES.map((_,j)=>((i*(17+j*6)+13+j*29)%100)/99);
     const signal=.17*x[0]+.25*x[1]+.18*x[2]+.25*x[3]+.15*x[4];
-    return {x,y:(signal>=.51?1:0) as 0|1};
+    const base=signal>=.51?1:0;
+    const noisy=((i*19+7)%13===0)?1:0;
+    const y=(base^noisy) as 0|1;
+    return {id:`SYN-${String(i+1).padStart(3,'0')}`,donor:`Demo donor ${String(i%7+1).padStart(2,'0')}`,organisation:`Demo organisation ${String((i*3)%5+1).padStart(2,'0')}`,meals:20+(i*11)%81,features:Object.fromEntries(FEATURES.map((name,j)=>[name,Number(x[j].toFixed(2))])) as Features,y,split:i<80?'train' as const:'test' as const};
   });
-  const learned=fit(samples.slice(0,80));const held=samples.slice(80);let correct=0;
-  for(const sample of held){let z=learned.bias;learned.weights.forEach((w,i)=>z+=w*sample.x[i]);if((1/(1+Math.exp(-Math.max(-30,Math.min(30,z))))>=.5?1:0)===sample.y)correct++;}
-  return {model_type:'Regularized logistic regression (synthetic classroom demo)',synthetic:true,production_data_used:false,production_model_changed:false,training_examples:80,test_examples:20,test_accuracy_percent:Math.round(1000*correct/held.length)/10,coefficients:Object.fromEntries(FEATURES.map((name,i)=>[name,Number(learned.weights[i].toFixed(4))])),intercept:Number(learned.bias.toFixed(4)),features:[...FEATURES]};
+  const toSample=(example:typeof examples[number]):Sample=>({x:FEATURES.map(name=>example.features[name]),y:example.y});
+  const training=examples.filter(example=>example.split==='train').map(toSample),held=examples.filter(example=>example.split==='test').map(toSample);
+  const learned=fit(training);let correct=0,truePositive=0,falsePositive=0,falseNegative=0,trueNegative=0;
+  for(const sample of held){let z=learned.bias;learned.weights.forEach((w,i)=>z+=w*sample.x[i]);const predicted=(1/(1+Math.exp(-Math.max(-30,Math.min(30,z))))>=.5?1:0) as 0|1;if(predicted===sample.y)correct++;if(predicted===1&&sample.y===1)truePositive++;else if(predicted===1)falsePositive++;else if(sample.y===1)falseNegative++;else trueNegative++;}
+  const precision=truePositive/(truePositive+falsePositive)||0,recall=truePositive/(truePositive+falseNegative)||0;
+  const leaderboard=new Map<string,{donor:string;completed_donations:number;meals_recovered:number}>();
+  for(const example of examples){if(example.y!==1)continue;const row=leaderboard.get(example.donor)||{donor:example.donor,completed_donations:0,meals_recovered:0};row.completed_donations++;row.meals_recovered+=example.meals;leaderboard.set(example.donor,row);}
+  return {model_type:'Regularized logistic regression (synthetic classroom demo)',dataset_name:'Community Plate sample match outcomes',synthetic:true,production_data_used:false,production_model_changed:false,records_written:0,training_examples:training.length,test_examples:held.length,positive_examples:examples.filter(example=>example.y===1).length,negative_examples:examples.filter(example=>example.y===0).length,test_accuracy_percent:Math.round(1000*correct/held.length)/10,test_precision_percent:Math.round(1000*precision)/10,test_recall_percent:Math.round(1000*recall)/10,confusion_matrix:{true_positive:truePositive,false_positive:falsePositive,false_negative:falseNegative,true_negative:trueNegative},coefficients:Object.fromEntries(FEATURES.map((name,i)=>[name,Number(learned.weights[i].toFixed(4))])),intercept:Number(learned.bias.toFixed(4)),features:[...FEATURES],examples:examples.map(({y,...example})=>({...example,outcome:y===1?'completed':'not_completed'})),simulated_leaderboard:[...leaderboard.values()].sort((a,b)=>b.completed_donations-a.completed_donations||b.meals_recovered-a.meals_recovered)};
 }
