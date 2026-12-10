@@ -1,4 +1,4 @@
-import React,{useEffect,useMemo,useState} from 'react';
+import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {ArrowRight,ArrowUpRight,Leaf,Menu,MapPin,Clock3,PackageCheck,ShieldCheck,Users,Utensils,LogOut,Plus,Search,CheckCircle2,HandHeart,Bell,RefreshCw,ChevronRight,HeartHandshake,Eye,EyeOff,LoaderCircle} from 'lucide-react';
 import {ApiError,login,me,donations,request} from './lib/api';
 import {browserSupabase,restoreBrowserSession} from './lib/supabase';
@@ -47,19 +47,22 @@ function DonationMap({items,onSelect}:{items:Donation[];onSelect:(d:Donation)=>v
 }
 
 export default function App(){
- const [page,setPage]=useState<Page>('home'),[role,setRole]=useState<Role>('donor'),[user,setUser]=useState<User|null>(null),[authLoading,setAuthLoading]=useState(true),[items,setItems]=useState<Donation[]>([]),[assignments,setAssignments]=useState<Donation[]>([]),[adminItems,setAdminItems]=useState<Donation[]>([]),[recipients,setRecipients]=useState<any[]>([]),[flags,setFlags]=useState<any[]>([]),[analytics,setAnalytics]=useState<any>(null),[notices,setNotices]=useState<Notice[]>([]);
+ const [page,setPage]=useState<Page>('home'),[role,setRole]=useState<Role>('donor'),[user,setUser]=useState<User|null>(null),[authLoading,setAuthLoading]=useState(true),[items,setItems]=useState<Donation[]>([]),[publicItems,setPublicItems]=useState<Donation[]>([]),[assignments,setAssignments]=useState<Donation[]>([]),[adminItems,setAdminItems]=useState<Donation[]>([]),[recipients,setRecipients]=useState<any[]>([]),[flags,setFlags]=useState<any[]>([]),[analytics,setAnalytics]=useState<any>(null),[notices,setNotices]=useState<Notice[]>([]);
+ const dashboardRefreshRef=useRef(0);
  const [error,setError]=useState(''),[success,setSuccess]=useState(''),[busy,setBusy]=useState(false),[timelineLoadingId,setTimelineLoadingId]=useState<string|number|null>(null),[approvingId,setApprovingId]=useState<string|number|null>(null),[confirmationEmail,setConfirmationEmail]=useState(''),[identifier,setIdentifier]=useState(''),[password,setPassword]=useState(''),[resetPassword,setResetPassword]=useState(''),[confirmResetPassword,setConfirmResetPassword]=useState(''),[showPassword,setShowPassword]=useState(false),[showRegPassword,setShowRegPassword]=useState(false),[showConfirmPassword,setShowConfirmPassword]=useState(false),[search,setSearch]=useState(''),[exploreView,setExploreView]=useState<'list'|'map'>('list'),[mobileOpen,setMobileOpen]=useState(false),[tab,setTab]=useState('activity'),[createOpen,setCreateOpen]=useState(false),[detail,setDetail]=useState<any>(null),[schedule,setSchedule]=useState<Record<string,string>>({});
  const [profileOpen,setProfileOpen]=useState(false),[profileForm,setProfileForm]=useState<any>({});
  const [registerForm,setRegisterForm]=useState<any>({name:'',display_name:'',email:'',phone:'',address:'',latitude:'',longitude:'',password:'',confirm_password:'',capacity_meals:50,max_radius_km:15,diet_requirement:'any',requires_nut_free:false,requires_dairy_free:false});
  const [description,setDescription]=useState(''),[quantity,setQuantity]=useState(''),[containsNuts,setContainsNuts]=useState(false),[containsDairy,setContainsDairy]=useState(false),[unit,setUnit]=useState('meals'),[category,setCategory]=useState('1'),[diet,setDiet]=useState('vegetarian'),[storage,setStorage]=useState('refrigerated'),[pickupStart,setPickupStart]=useState(''),[pickupEnd,setPickupEnd]=useState(''),[expires,setExpires]=useState(''),[instructions,setInstructions]=useState('');
+ const clearAccountData=()=>{setItems([]);setAssignments([]);setAdminItems([]);setRecipients([]);setFlags([]);setAnalytics(null);setNotices([]);setProfileForm({});};
  const go=(p:Page)=>{setPage(p);setMobileOpen(false);setError('');setSuccess('');setDetail(null)};
- const refreshPublic=async()=>{try{const r=await donations();setItems(r.data)}catch(e){setError((e as Error).message)}};
- const refreshDashboard=async(u=user)=>{if(!u)return;setBusy(true);setError('');try{
-   const n=await request<{data:Notice[]}>('/notifications').catch(()=>({data:[]}));setNotices(n.data||[]);if(u.role!=='admin'){const p=await request<{profile:any}>('/profile').catch(e=>{setError('Profile could not load: '+(e as Error).message);return null});if(p?.profile)setProfileForm(p.profile);}
-   if(u.role==='donor'){const [d,st]=await Promise.all([request<{data:Donation[]}>('/donations/mine'),request<{stats:any}>('/dashboard')]);setItems(d.data);setAnalytics({stats:st.stats});}
-   else if(u.role==='recipient'){const [m,a,st]=await Promise.all([request<{data:Donation[]}>('/recipient/matches'),request<{data:Donation[]}>('/recipient/assignments'),request<{stats:any}>('/dashboard')]);setItems(m.data);setAssignments(a.data);setAnalytics({stats:st.stats});}
-   else {const [d,a,r,f]=await Promise.all([request<{data:Donation[]}>('/admin/donations'),request('/admin/analytics'),request<{data:any[]}>('/admin/recipients'),request<{data:any[]}>('/admin/flags')]);setAdminItems(d.data);setAnalytics(a);setRecipients(r.data);setFlags(f.data);}
- }catch(e){setError((e as Error).message)}finally{setBusy(false)}};
+ const refreshPublic=async()=>{try{const r=await donations();setPublicItems(r.data)}catch(e){setError((e as Error).message)}};
+ const refreshDashboard=async(u=user)=>{if(!u)return;const version=++dashboardRefreshRef.current;setBusy(true);setError('');try{
+   const [n,p]=await Promise.all([request<{data:Notice[]}>('/notifications').catch(()=>({data:[]})),u.role==='admin'?Promise.resolve(null):request<{profile:any}>('/profile').catch(e=>{if(version===dashboardRefreshRef.current)setError('Profile could not load: '+(e as Error).message);return null})]);
+   if(u.role==='donor'){const [d,st]=await Promise.all([request<{data:Donation[]}>('/donations/mine'),request<{stats:any}>('/dashboard')]);if(version!==dashboardRefreshRef.current)return;setItems(d.data);setAnalytics({stats:st.stats});}
+   else if(u.role==='recipient'){const [m,a,st]=await Promise.all([request<{data:Donation[]}>('/recipient/matches'),request<{data:Donation[]}>('/recipient/assignments'),request<{stats:any}>('/dashboard')]);if(version!==dashboardRefreshRef.current)return;setItems(m.data);setAssignments(a.data);setAnalytics({stats:st.stats});}
+   else {const [d,a,r,f]=await Promise.all([request<{data:Donation[]}>('/admin/donations'),request('/admin/analytics'),request<{data:any[]}>('/admin/recipients'),request<{data:any[]}>('/admin/flags')]);if(version!==dashboardRefreshRef.current)return;setAdminItems(d.data);setAnalytics(a);setRecipients(r.data);setFlags(f.data);}
+   if(version===dashboardRefreshRef.current){setNotices(n.data||[]);if(p?.profile)setProfileForm(p.profile);}
+ }catch(e){if(version===dashboardRefreshRef.current)setError((e as Error).message)}finally{if(version===dashboardRefreshRef.current)setBusy(false)}};
  useEffect(()=>{
   refreshPublic();
   let active=true;
@@ -68,7 +71,8 @@ export default function App(){
   let restoreVersion=0;
   const restoreSession=async(session:any)=>{
    const version=++restoreVersion;
-   if(!session){if(active){setUser(null);setAuthLoading(false)}return}
+   dashboardRefreshRef.current++;
+   if(!session){if(active){clearAccountData();setUser(null);setAuthLoading(false)}return}
    setAuthLoading(true);
    try{
     let verified:Awaited<ReturnType<typeof me>>|null=null;
@@ -105,7 +109,7 @@ export default function App(){
    supabase=browserSupabase();
    const {data}=supabase.auth.onAuthStateChange((event:string)=>{
     if(event==='PASSWORD_RECOVERY'){setPage('reset-password');setError('');setSuccess('');}
-    if(event==='SIGNED_OUT'){setUser(null);setItems([]);setAssignments([]);setPage(current=>current==='dashboard'?'login':current);}
+    if(event==='SIGNED_OUT'){dashboardRefreshRef.current++;clearAccountData();setUser(null);setPage(current=>current==='dashboard'?'login':current);}
    });
    subscription=data.subscription;
    if(new URLSearchParams(window.location.hash.slice(1)).get('type')==='recovery')setPage('reset-password');
@@ -120,13 +124,13 @@ export default function App(){
   }
   return()=>{active=false;subscription?.unsubscribe();};
  },[]);
- const filtered=useMemo(()=>items.filter(x=>`${x.title} ${x.category} ${x.donor} ${x.address}`.toLowerCase().includes(search.toLowerCase())),[items,search]);
+ const filtered=useMemo(()=>publicItems.filter(x=>`${x.title} ${x.category} ${x.donor} ${x.address}`.toLowerCase().includes(search.toLowerCase())),[publicItems,search]);
  const resendConfirmation=async(email=confirmationEmail||identifier)=>{setBusy(true);setError('');setSuccess('');try{const result=await request<{message:string}>('/auth/resend-confirmation',{method:'POST',body:JSON.stringify({email})});setConfirmationEmail(email);setSuccess(result.message)}catch(err){setError((err as Error).message)}finally{setBusy(false)}};
  const sendPasswordReset=async()=>{const email=identifier.trim().toLowerCase();setError('');setSuccess('');if(!email){setError('Enter your account email first.');return}setBusy(true);try{const {error}=await browserSupabase().auth.resetPasswordForEmail(email);if(error)throw error;setSuccess('If an account exists for that email, a password reset link has been sent. Check your inbox and spam folder.')}catch(err){setError((err as Error).message||'Could not send a password reset email.')}finally{setBusy(false)}};
  const saveNewPassword=async(e:React.FormEvent)=>{e.preventDefault();setError('');setSuccess('');if(resetPassword.length<8){setError('Use at least 8 characters for your new password.');return}if(resetPassword!==confirmResetPassword){setError('The passwords do not match.');return}setBusy(true);try{const {error}=await browserSupabase().auth.updateUser({password:resetPassword});if(error)throw error;await browserSupabase().auth.signOut();setResetPassword('');setConfirmResetPassword('');setPassword('');setPage('login');setSuccess('Password updated. Sign in with your new password.')}catch(err){setError((err as Error).message||'Could not update your password. Reopen the latest reset link and try again.')}finally{setBusy(false)}};
- const signIn=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError('');setSuccess('');try{await login(identifier,password,role);setConfirmationEmail('');const r=await me();setUser(r.user);setPage('dashboard');setTab('activity');await refreshDashboard(r.user)}catch(err){if(err instanceof ApiError&&err.needsConfirmation)setConfirmationEmail(identifier);setError((err as Error).message)}finally{setBusy(false)}};
- const signUp=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError('');setSuccess('');try{if(registerForm.password!==registerForm.confirm_password)throw new Error('Passwords do not match.');const email=String(registerForm.email).trim().toLowerCase();const payload:any={...registerForm,email,role};const r=await request<{ok:boolean;message:string;needs_confirmation?:boolean}>('/auth/register',{method:'POST',body:JSON.stringify(payload)});setSuccess(r.message);if(r.needs_confirmation){setConfirmationEmail(email);setRegisterForm((current:any)=>({...current,password:'',confirm_password:''}));return;}setIdentifier(email);setPassword(registerForm.password);await login(email,registerForm.password,role);const meResult=await me();setUser(meResult.user);setPage('dashboard');setTab('activity');await refreshDashboard(meResult.user);}catch(err){setError((err as Error).message)}finally{setBusy(false)}};
- const signOut=async()=>{try{await request('/auth/logout',{method:'POST'})}catch{}localStorage.removeItem('cp_token');setUser(null);setItems([]);setAssignments([]);go('home')};
+ const signIn=async(e:React.FormEvent)=>{e.preventDefault();dashboardRefreshRef.current++;clearAccountData();setBusy(true);setError('');setSuccess('');try{await login(identifier,password,role);setConfirmationEmail('');const r=await me();setUser(r.user);setPage('dashboard');setTab('activity');await refreshDashboard(r.user)}catch(err){if(err instanceof ApiError&&err.needsConfirmation)setConfirmationEmail(identifier);setError((err as Error).message)}finally{setBusy(false)}};
+ const signUp=async(e:React.FormEvent)=>{e.preventDefault();dashboardRefreshRef.current++;clearAccountData();setBusy(true);setError('');setSuccess('');try{if(registerForm.password!==registerForm.confirm_password)throw new Error('Passwords do not match.');const email=String(registerForm.email).trim().toLowerCase();const payload:any={...registerForm,email,role};const r=await request<{ok:boolean;message:string;needs_confirmation?:boolean}>('/auth/register',{method:'POST',body:JSON.stringify(payload)});setSuccess(r.message);if(r.needs_confirmation){setConfirmationEmail(email);setRegisterForm((current:any)=>({...current,password:'',confirm_password:''}));return;}setIdentifier(email);setPassword(registerForm.password);await login(email,registerForm.password,role);const meResult=await me();setUser(meResult.user);setPage('dashboard');setTab('activity');await refreshDashboard(meResult.user);}catch(err){setError((err as Error).message)}finally{setBusy(false)}};
+ const signOut=async()=>{dashboardRefreshRef.current++;clearAccountData();try{await request('/auth/logout',{method:'POST'})}catch{}localStorage.removeItem('cp_token');setUser(null);go('home')};
  const act=async(path:string,body?:any,message='Action completed')=>{setBusy(true);setError('');setSuccess('');try{await request(path,{method:'POST',...(body?{body:JSON.stringify(body)}:{})});setSuccess(message);if(user)await refreshDashboard(user);await refreshPublic()}catch(e){setError((e as Error).message)}finally{setBusy(false)}};
  const createDonation=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError('');setSuccess('');try{await request('/donations',{method:'POST',body:JSON.stringify({description,quantity_value:quantity?Number(quantity):null,quantity_unit:quantity?unit:null,contains_nuts:containsNuts,contains_dairy:containsDairy,food_category_id:Number(category),diet_type:diet,storage_condition:storage,pickup_start_time:pickupStart.replace('T',' ')+':00',pickup_end_time:pickupEnd.replace('T',' ')+':00',expires_at:expires?expires.replace('T',' ')+':00':null,pickup_instructions:instructions})});setDescription('');setQuantity('');setCreateOpen(false);setSuccess('Donation submitted. It is awaiting admin approval.');if(user)await refreshDashboard(user)}catch(e){setError((e as Error).message)}finally{setBusy(false)}};
  const showDetail=async(d:Donation)=>{setTimelineLoadingId(d.id);setError('');try{const r=await request(`/donations/${d.id}`);setDetail(r)}catch(e){setError((e as Error).message)}finally{setTimelineLoadingId(null)}};
