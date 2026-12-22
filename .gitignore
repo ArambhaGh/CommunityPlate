@@ -17,3 +17,5 @@ mobile/.expo/
 
 # Demo database records
 tests/fixtures/legacy_seed.sql
+.vercel
+supabase/.temp/

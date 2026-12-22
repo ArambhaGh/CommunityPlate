@@ -37,3 +37,7 @@
 .stats-grid{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
 @media(max-width:900px){.content-page{padding:55px 6% 85px}}
 @media(max-width:680px){.content-page{padding:44px 5% 70px}.stats-grid{grid-template-columns:1fr}}
+
+.nav .mobile-login{display:none}
+@media(max-width:680px){.nav .mobile-login{display:block}}
+.nav a,.brand{text-decoration:none}

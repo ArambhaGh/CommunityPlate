@@ -4,6 +4,9 @@ import { requestSupabase } from '../../../../src/lib/supabase';
 import { modelStatus, train } from '../../../../src/lib/outcome-model';
 import { DEMO_DONATIONS, DEMO_FLAGS, DEMO_LEADERBOARD, DEMO_ORGANISATIONS, demoApprovalResult, publicDemoDonation } from '../../../../src/lib/demo-workspace';
 
+// Run API calls close to the project's Mumbai database.
+export const preferredRegion = 'bom1';
+
 type Actor = { id: string; role: 'donor'|'recipient'|'admin'; name: string; email: string };
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 const fail = (message: string, status = 400) => json({ error: message }, status);
@@ -112,7 +115,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
       return json({overview:{donors:donors.data?.length||0,organisations:rs.length,food_recovered:completed},accounts:{donors:donors.data?.length||0,recipients:rs.length,verified_recipients:rs.filter((r:any)=>r.is_verified).length},donations:{total:ds.length,completed,awaiting_approval:states.created||0,available:states.pending||0,by_state:states,completion_rate:ds.length?completed/ds.length:null},flags:{pending:fs.filter((f:any)=>f.status==='pending').length}});
     }
     return fail('Route not found',404);
-  } catch (e) { console.error('Community Plate API error',e); return fail('The request could not be completed. Check Supabase configuration and database migrations.',500); }
+  } catch (e) { console.error('Community Plate API error',e); return fail('Service temporarily unavailable. Please try again shortly.',500); }
 }
 
 export async function POST(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
@@ -122,7 +125,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ path: 
       const role=body.role;if(!['donor','recipient'].includes(role))return fail('Choose donor or organisation registration',422);
       if(!body.name||!body.email||!body.address||String(body.password||'').length<8||body.password!==body.confirm_password)return fail('Complete the required fields and use a matching password of at least 8 characters',422);
       const client=requestSupabase();const {data,error}=await client.auth.signUp({email:String(body.email).trim().toLowerCase(),password:body.password,options:{data:{role,name:String(body.name).trim(),phone:body.phone||'',address:String(body.address).trim(),latitude:body.latitude||'',longitude:body.longitude||'',capacity_meals:body.capacity_meals||0,max_radius_km:body.max_radius_km||15,diet_requirement:body.diet_requirement||'any',requires_nut_free:!!body.requires_nut_free,requires_dairy_free:!!body.requires_dairy_free,preferred_category_id:body.preferred_category_id||''}}});
-      if(error) return fail(error.message,422);return json({ok:true,needs_confirmation:!data.session,message:data.session?'Registration successful. You can sign in.':'Registration received. Check your email to confirm your account.',user:{id:data.user?.id,role}},201);
+      if(error) return fail('Could not register. Check your details and try again.',!error.status||error.status>=500?503:422);return json({ok:true,needs_confirmation:!data.session,message:data.session?'Registration successful. You can sign in.':'Registration received. Check your email to confirm your account.',user:{id:data.user?.id,role}},201);
     }
     if(path==='/auth/resend-confirmation'){
       const email=String(body.email||'').trim().toLowerCase();
@@ -137,6 +140,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ path: 
     }
     if(path==='/auth/login'){
       const client=requestSupabase();const {data,error}=await client.auth.signInWithPassword({email:String(body.email||body.username||'').trim().toLowerCase(),password:String(body.password||'')});
+      if(error && (!error.status || error.status>=500))return fail('Sign-in is temporarily unavailable. Try again shortly.',503);
       if(error?.code==='email_not_confirmed')return json({error:'Please confirm your email before signing in.',needs_confirmation:true},401);
       if(error||!data.user||!data.session)return fail('Invalid email or password. Check your account type and try again.',401);
       const userClient=requestSupabase(data.session.access_token);const {data:profile}=await userClient.from('profiles').select('role').eq('id',data.user.id).maybeSingle();const {data:admin}=await userClient.from('admin_roles').select('user_id').eq('user_id',data.user.id).maybeSingle();const role=admin?'admin':profile?.role;

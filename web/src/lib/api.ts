@@ -22,7 +22,7 @@ export async function request<T=any>(path:string, options:RequestInit={}):Promis
  const token=['/auth/register','/auth/login','/auth/resend-confirmation'].includes(path)?'':await accessToken();
  const res=await fetch(`${API}${path}`,{...options,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`} : {}),...(options.headers||{})}});
  const data=await res.json().catch(()=>({error:'Unable to read server response'}));
- if(!res.ok)throw new ApiError(data.error||`Request failed (${res.status})`,res.status,!!data.needs_confirmation);
+ if(!res.ok)throw new ApiError(res.status>=500?'Service temporarily unavailable. Please try again shortly.':data.error||`Request failed (${res.status})`,res.status,!!data.needs_confirmation);
  if(path==='/auth/logout')await browserSupabase().auth.signOut();
  return data as T;
 }
