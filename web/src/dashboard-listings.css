@@ -1,7 +1,7 @@
 .activity-board {
   max-width: 1230px;
   margin: auto;
-  padding: 48px 5% 96px;
+  padding: 12px 0 44px;
   color: #153f34;
 }
 .activity-heading,
@@ -174,4 +174,11 @@
   .journeys article {
     padding: 17px;
   }
+}
+
+.dashboard-switch {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 16px 0;
 }

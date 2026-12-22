@@ -1,98 +1,38 @@
 import React, { useState, useMemo, useEffect } from "react";
-import { Clock3, MapPin, ArrowUpRight, ChevronDown } from "lucide-react";
+import { Clock3, MapPin, ChevronDown } from "lucide-react";
 import { FEATURES, fit, probability } from "./lib/outcome-model";
 import outcomes from "./lib/practice-outcomes.json";
-import "./activity.css";
+import "./dashboard-listings.css";
 
-const kitchens = [
-  [
-    "Banyan Kitchen",
-    "Jayanagar",
-    "Lemon rice with cucumber raita",
-    "Tomato bath and curd rice",
-    "Ragi rotis with dal",
-    "Vegetable pulao",
-  ],
-  [
-    "Flour & Finch",
-    "Indiranagar",
-    "Whole wheat sandwich rolls",
-    "Sesame bread loaves",
-    "Spinach and corn buns",
-    "Oat breakfast muffins",
-  ],
-  [
-    "Nandi Tiffins",
-    "Basavanagudi",
-    "Idli with coconut chutney",
-    "Vegetable upma",
-    "Pongal and sambar",
-    "Lemon poha",
-  ],
-  [
-    "Orchard Basket",
-    "Koramangala",
-    "Bananas and guavas",
-    "Apple and orange bags",
-    "Watermelon wedges",
-    "Seasonal fruit cups",
-  ],
-  [
-    "Saffron Courtyard",
-    "HSR Layout",
-    "Rajma with jeera rice",
-    "Chole and phulkas",
-    "Paneer curry and rice",
-    "Moong dal khichdi",
-  ],
-  [
-    "Millet House",
-    "Banashankari",
-    "Millet and lentil bowls",
-    "Ragi dosa wraps",
-    "Jowar roti with greens",
-    "Foxtail millet biryani",
-  ],
-  [
-    "Olive Lunchroom",
-    "Richmond Town",
-    "Roasted vegetable sandwiches",
-    "Pesto pasta boxes",
-    "Hummus and pita packs",
-    "Chickpea salad bowls",
-  ],
-  [
-    "Jasmine Canteen",
-    "Malleshwaram",
-    "Bisi bele bath",
-    "Tamarind rice and papad",
-    "Chapati and aloo sabzi",
-    "Coconut rice with beans",
-  ],
-  [
-    "Eastside Pantry",
-    "Domlur",
-    "Rice and lentil kits",
-    "Oats and milk cartons",
-    "Whole wheat flour packs",
-    "Poha and peanut packs",
-  ],
-  [
-    "Pepper Pot",
-    "BTM Layout",
-    "Vegetable noodles",
-    "Masala rice with peas",
-    "Tofu fried rice",
-    "Bean and rice wraps",
-  ],
-];
-const partners = [
-  "Open Table Kitchen",
-  "Ananda Shelter",
-  "Southside Food Bank",
-  "Cedar House",
-  "Bridge Youth Centre",
-  "Lotus Community Hall",
+import { browserSupabase } from "./lib/supabase";
+import type { Role } from "./lib/api";
+import type { Features } from "./lib/outcome-model";
+type Option = {
+  name: string;
+  capacity: number;
+  features: Features;
+  km: number;
+};
+type Listing = {
+  id: number;
+  state: number;
+  assigned: string | null;
+  start: string;
+  title: string;
+  donor: string;
+  area: string;
+  portions: number;
+  options: Option[];
+  history: { at: string; role: string; stage: number }[];
+};
+const owners = [
+  "admin",
+  "admin",
+  "recipient",
+  "recipient",
+  "donor",
+  "recipient",
+  "donor",
 ];
 const stages = [
   "Awaiting approval",
@@ -117,120 +57,176 @@ const steps = [
   "Complete",
 ];
 const base = outcomes.map((v) => ({ x: v.slice(0, 5), y: v[5] as 0 | 1 }));
-const seed = Array.from({ length: 80 }, (_, id) => {
-  const k = id % 10,
-    batch = Math.floor(id / 10),
-    [donor, area, ...menu] = kitchens[k];
-  const state = [0, 2, 4, 7, 5, 1, 3, 6, 7, 8, 0, 7, 9, 10, 7, 2, 4][id % 17];
-  const portions = 12 + ((id * 13 + batch * 3) % 38) * 2;
-  const minutes = 65 + ((id * 29) % 170);
-  const options = partners
-    .map((name, j) => {
-      const km = Number(
-        (0.6 + Math.abs(k - j * 1.6) * 0.87 + ((batch + j) % 4) * 0.3).toFixed(
-          1,
-        ),
-      );
-      const capacity = [80, 32, 120, 55, 45, 95][j];
-      const features = {
-        distance: 1 - km / 12,
-        timeliness: 1 - (km * 4 + 15) / minutes,
-        capacity: Math.min(1, capacity / (portions * 1.5)),
-        compatibility: [1, 0.65, 0.85, 0.55, 1][(id + j * 2) % 5],
-        reliability: [0.89, 0.96, 0.81, 0.93, 0.85, 0.9][j],
-      };
-      return { name, km, features, capacity };
-    })
-    .filter((o) => o.capacity >= portions);
-  return {
-    id,
-    donor,
-    area,
-    title: menu[batch % 4],
-    portions,
-    minutes,
-    options,
-    state,
-  };
-});
-type Change = { stage: number; partner: string };
-const key = "community-activity-v1";
-export default function Activity({ back }: { back: () => void }) {
+
+export default function DashboardListings({
+  role,
+  refresh,
+}: {
+  role: Role;
+  refresh: number;
+}) {
   const [query, setQuery] = useState(""),
     [filter, setFilter] = useState(-1),
-    [edits, setEdits] = useState<Record<number, Change>>({}),
     [limit, setLimit] = useState(12);
-  const [now, setNow] = useState(0);
+  const [seed, setSeed] = useState<Listing[]>([]),
+    [pending, setPending] = useState(false),
+    [error, setError] = useState(""),
+    [retry, setRetry] = useState(0);
+  const [message, setMessage] = useState("");
   useEffect(() => {
-    setNow(Date.now());
-    try {
-      setEdits(JSON.parse(localStorage.getItem(key) || "{}"));
-    } catch {}
-  }, []);
+    let active = true;
+    let running = false;
+    async function load() {
+      if (running || document.hidden) return;
+      running = true;
+      try {
+        const { data, error } = await browserSupabase()
+          .from("practice_donations")
+          .select("*")
+          .order("id");
+        if (error || !data?.length) throw Error();
+        if (active)
+          setSeed(
+            data.map((d) => ({
+              ...d.listing,
+              id: d.id,
+              state: d.stage,
+              assigned: d.partner,
+              start: d.pickup_start,
+              history: d.history,
+            })),
+          );
+      } catch {
+        if (active)
+          setError("Unable to refresh the shared listings. Please retry.");
+      } finally {
+        running = false;
+      }
+    }
+    void load();
+    const timer = setInterval(load, 30000);
+    window.addEventListener("focus", load);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", load);
+    };
+  }, [refresh, retry]);
   const samples = useMemo(
     () =>
       base.concat(
         seed.flatMap((d) => {
-          const change = edits[d.id],
-            picked = d.options.find((o) => o.name === change?.partner);
-          if (!picked || ![7, 8].includes(change.stage)) return [];
+          const picked = d.options.find((o) => o.name === d.assigned);
+          if (!picked || ![7, 8].includes(d.state)) return [];
           return [
             {
               x: FEATURES.map((f) => picked.features[f]),
-              y: change.stage === 7 ? (1 as const) : (0 as const),
+              y: d.state === 7 ? (1 as const) : (0 as const),
             },
           ];
         }),
       ),
-    [edits],
+    [seed],
   );
   const model = useMemo(() => fit(samples), [samples]);
   const rows = seed.map((d) => {
-    const state = edits[d.id]?.stage ?? d.state;
+    const state = d.state;
     const ranking = d.options
       .map((o) => ({
         ...o,
         score: probability(o.features, model.weights, model.bias),
       }))
       .sort((a, b) => b.score - a.score);
-    const partner =
-      ranking.find((o) => edits[d.id]?.partner === o.name) || ranking[0];
+    const partner = ranking.find((o) => d.assigned === o.name) || ranking[0];
     return { ...d, state, partner, ranking };
   });
   const shown = rows.filter(
     (r) =>
       (filter < 0 || r.state === filter) &&
-      [r.title, r.area, r.donor, r.partner.name]
+      [r.title, r.area, r.donor, r.partner.name, "CP-" + (4201 + r.id)]
         .join(" ")
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
-  function update(next: typeof edits) {
-    setEdits(next);
+
+  async function advance(row: (typeof rows)[number], stage: number) {
+    setPending(true);
+    setError("");
+    setMessage("");
     try {
-      localStorage.setItem(key, JSON.stringify(next));
-    } catch {}
+      const { data, error } = await browserSupabase()
+        .from("practice_donations")
+        .update(
+          stage === 2 ? { stage, partner: row.ranking[0].name } : { stage },
+        )
+        .eq("id", row.id)
+        .eq("stage", row.state)
+        .select("stage,partner,history")
+        .single();
+      if (error || !data) throw Error();
+      setSeed((items) =>
+        items.map((item) =>
+          item.id === row.id
+            ? {
+                ...item,
+                state: data.stage,
+                assigned: data.partner,
+                history: data.history,
+              }
+            : item,
+        ),
+      );
+      setMessage("CP-" + (4201 + row.id) + " · " + stages[stage] + " · Saved");
+      if (filter !== -1) setFilter(stage);
+    } catch {
+      setError(
+        "Could not save this change. Check your role and verification, then refresh the listing.",
+      );
+    } finally {
+      setPending(false);
+      setRetry((v) => v + 1);
+    }
   }
   return (
-    <main className="activity-board">
-      <div className="activity-heading">
-        <div>
-          <div className="section-kicker">BENGALURU · DONATION ACTIVITY</div>
-          <h1>Food journeys</h1>
-        </div>
-        <button className="btn btn-outline btn-small" onClick={back}>
-          Find food for pickup <ArrowUpRight size={15} />
-        </button>
-      </div>
+    <section className="activity-board">
       <p className="activity-note">
-        Practice workspace · These scenarios stay in your browser. No collection
-        or delivery is arranged.
+        Shared practice listings · Changes sync across all three dashboards. No
+        physical pickups are arranged.
       </p>
+      {error && (
+        <p className="notice" role="alert">
+          {error}{" "}
+          <button
+            onClick={() => {
+              setError("");
+              setRetry((v) => v + 1);
+            }}
+          >
+            Retry
+          </button>
+        </p>
+      )}
+      {message && (
+        <p role="status" className="notice success-notice">
+          {message}
+        </p>
+      )}
+      {!seed.length && !error && <p>Loading donations…</p>}
       <div className="activity-totals">
         {[
-          ["All listings", -1],
+          [
+            role === "donor"
+              ? "My donations"
+              : role === "recipient"
+                ? "Matches and tasks"
+                : "All donations",
+            -1,
+          ],
           ["Awaiting approval", 0],
-          ["Pickup scheduled", 4],
+          [
+            role === "recipient" ? "Matched" : "Pickup scheduled",
+            role === "recipient" ? 2 : 4,
+          ],
           ["Completed", 7],
         ].map(([label, value]) => (
           <button
@@ -284,33 +280,19 @@ export default function Activity({ back }: { back: () => void }) {
           simulated outcomes plus completions and declines you record here. They
           are estimates, not measured success rates.
         </p>
-        {Object.keys(edits).length > 0 && (
-          <button className="mini-action" onClick={() => update({})}>
-            Reset local changes
-          </button>
-        )}
       </details>
       <div className="journeys">
         {shown.slice(0, limit).map((r) => {
           const { state, id, partner } = r;
-          const start =
-            now +
-            (r.state === 5
-              ? -1800000
-              : r.state >= 6
-                ? -(1 + (id % 9)) * 86400000 + r.minutes * 60000
-                : r.minutes * 60000);
+          const start = Date.parse(r.start);
+
           const time = (offset: number) =>
             new Date(start + offset * 60000).toLocaleTimeString("en-IN", {
               hour: "numeric",
               minute: "2-digit",
             });
-          const advance = (stage: number) => {
-            update({ ...edits, [id]: { stage, partner: partner.name } });
-            if (filter !== -1) setFilter(stage);
-          };
           return (
-            <article key={id}>
+            <article key={id} data-listing={4201 + id}>
               <header>
                 <span data-state={state}>{stages[state]}</span>
                 <small>CP-{4201 + id}</small>
@@ -325,21 +307,19 @@ export default function Activity({ back }: { back: () => void }) {
               </p>
               <p>
                 <Clock3 size={14} />
-                {now
-                  ? new Date(start).toLocaleDateString("en-IN", {
-                      month: "short",
-                      day: "numeric",
-                    }) +
-                    " · " +
-                    time(0) +
-                    " – " +
-                    time(60)
-                  : "Pickup window"}
+                {new Date(start).toLocaleDateString("en-IN", {
+                  month: "short",
+                  day: "numeric",
+                }) +
+                  " · " +
+                  time(0) +
+                  " – " +
+                  time(60)}
               </p>
               <details>
                 <summary>
                   <span>
-                    {state < 3 || state > 8
+                    {state < 2 || state > 8
                       ? "Suggested partner"
                       : "Collection partner"}
                     <b>{partner.name}</b>
@@ -372,20 +352,39 @@ export default function Activity({ back }: { back: () => void }) {
                       {o.name} · {(100 * o.score).toFixed(1)}%
                     </p>
                   ))}
+                <h4>Timeline</h4>
+                {r.history.map((h, i) => (
+                  <p key={i}>
+                    {stages[h.stage]} · {h.role} ·{" "}
+                    {new Date(h.at).toLocaleDateString()}
+                  </p>
+                ))}
               </details>
               <footer>
-                {steps[state] ? (
+                {steps[state] && role !== owners[state] ? (
+                  <span>
+                    Next ·{" "}
+                    {owners[state] === "recipient"
+                      ? "Organisation"
+                      : owners[state] === "admin"
+                        ? "Admin"
+                        : "Donor"}{" "}
+                    · {steps[state]}
+                  </span>
+                ) : steps[state] ? (
                   <>
                     <button
                       className="btn btn-dark btn-small"
-                      onClick={() => advance(state + 1)}
+                      disabled={pending}
+                      onClick={() => advance(r, state === 0 ? 2 : state + 1)}
                     >
-                      {steps[state]}
+                      {state === 0 ? "Approve & match" : steps[state]}
                     </button>
                     {[0, 2].includes(state) && (
                       <button
                         className="mini-action"
-                        onClick={() => advance(state === 0 ? 10 : 8)}
+                        disabled={pending}
+                        onClick={() => advance(r, state === 0 ? 10 : 8)}
                       >
                         {state === 0 ? "Reject" : "Decline"}
                       </button>
@@ -416,6 +415,6 @@ export default function Activity({ back }: { back: () => void }) {
           Show more listings
         </button>
       )}
-    </main>
+    </section>
   );
 }

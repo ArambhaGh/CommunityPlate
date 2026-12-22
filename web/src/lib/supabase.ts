@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-let browserClient: ReturnType<typeof createClient> | null = null;
+let browserClient: import('@supabase/supabase-js').SupabaseClient | null = null;
 let sessionMigration: Promise<void> | null = null;
 
 export function browserSupabase() {
