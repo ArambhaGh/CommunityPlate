@@ -40,14 +40,29 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
   try {
     const { path: parts } = await context.params; const path = `/${parts.join('/')}`; const a = await actor(req);
     if (path === '/health') return json({ ok: true, service: 'Community Plate API', version: 'v2-supabase' });
-    if (path === '/leaderboard') { const {data,error}=await requestSupabase().rpc('get_donor_leaderboard');if(error)throw error;return json({data:(data||[]).filter((r:any)=>!/^Demo Donor |^CommunityPlate Demo |^Community Plate QA /i.test(r.donor_name))}); }
-    if (path === '/donations') {
-      const client = a?.client || requestSupabase();
-      const { data, error } = await client.rpc('get_public_donations',{p_donation_id:null});
-      if(error)throw error; return json({data:(data||[]).filter(liveListing).map(publicDonationShape)});
+    if(path==='/leaderboard'){
+      const client=requestSupabase();
+      const [live,history]=await Promise.all([client.rpc('get_donor_leaderboard'),client.from('practice_donations').select('listing').eq('stage',7)]);
+      if(live.error||history.error)throw live.error||history.error;
+      const ranked=(live.data||[]).filter((r:any)=>!/^Demo Donor |^CommunityPlate Demo |^Community Plate QA /i.test(r.donor_name));
+      const totals=new Map<string,any>();
+      for(const {listing} of history.data||[]){
+        const item=totals.get(listing.donor)??{donor_name:listing.donor,completed_donations:0,meals_recovered:0};
+        item.completed_donations++;item.meals_recovered+=listing.portions;totals.set(listing.donor,item);
+      }
+      return json({data:[...ranked,...totals.values()].sort((a,b)=>b.completed_donations-a.completed_donations||b.meals_recovered-a.meals_recovered)});
     }
-
-
+    if(path==='/donations'){
+      const client=requestSupabase();
+      const [live,catalog]=await Promise.all([client.rpc('get_public_donations',{p_donation_id:null}),client.from('practice_donations').select('id,listing,stage,pickup_start').in('stage',[1,2]).order('id')]);
+      if(live.error||catalog.error)throw live.error||catalog.error;
+      const areas:Record<string,number[]>={Jayanagar:[12.93,77.58],Indiranagar:[12.98,77.64],Basavanagudi:[12.94,77.57],Koramangala:[12.94,77.62],'HSR Layout':[12.91,77.64],Banashankari:[12.93,77.55],'Richmond Town':[12.96,77.60],Malleshwaram:[13,77.57],Domlur:[12.96,77.64],'BTM Layout':[12.92,77.61]};
+      const entries=(catalog.data||[]).map(({listing:d,id,stage,pickup_start})=>{
+        const [latitude,longitude]=areas[d.area]||[12.97,77.59];
+        return {id:'CP-'+(4201+id),title:d.title,description:d.title,donor:d.donor,address:d.area,category:['Cooked meals','Bakery','Breakfast','Fruit','Cooked meals','Millet meals','Lunch','Cooked meals','Pantry','Cooked meals'][id%10],quantity:d.portions,unit:'portions',status:stage===1?'approved':'matched',latitude,longitude,pickup_start,pickup_end:new Date(Date.parse(pickup_start)+3600000).toISOString(),illustrative:true};
+      });
+      return json({data:[...(live.data||[]).filter(liveListing).map(publicDonationShape),...entries]});
+    }
     const publicDetail=path.match(/^\/donations\/([^/]+)$/);
     if(!a&&publicDetail){const {data,error}=await requestSupabase().rpc('get_public_donations',{p_donation_id:publicDetail[1]}).maybeSingle();if(error)throw error;if(!liveListing(data))return fail('Donation not found',404);return json({donation:publicDonationShape(data),history:[],matches:[]});}
     if (!a) return fail('Authentication required', 401);
@@ -79,18 +94,14 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
       if(rows.error)throw rows.error;if(config.error)throw config.error;
       const values=Object.fromEntries((config.data||[]).map((r:any)=>[r.config_key,Number(r.config_value)]));return json(modelStatus(rows.data||[],values));
     }
-    if (path === '/dashboard') {
-      if (who.role === 'admin') {
-        const [donations, recipients, donors, flags] = await Promise.all([
-          client.from('donations').select('id,lifecycle_status,description'), client.from('recipients').select('user_id,is_verified'), client.from('donor_profiles').select('user_id'), client.from('flags').select('id,status'),
-        ]);
-        for(const r of [donations,recipients,donors,flags])if(r.error)throw r.error;
-        const ds=(donations.data||[]).filter(liveListing), rs=recipients.data||[], fs=flags.data||[]; const states:Record<string,number>={}; ds.forEach((d:any)=>states[d.lifecycle_status]=(states[d.lifecycle_status]||0)+1);
-        const complete=states.completed||0; return json({ donations:{total:ds.length,completed:complete,awaiting_approval:states.created||0,available:states.pending||0,by_state:states,completion_rate:ds.length?complete/ds.length:null}, accounts:{donors:donors.data?.length||0,recipients:rs.length,verified_recipients:rs.filter((r:any)=>r.is_verified).length}, flags:{pending:fs.filter((f:any)=>f.status==='pending').length} });
-      }
+    if (path === '/dashboard' && who.role!=='admin') {
       const table = who.role === 'donor' ? 'donations' : 'matches'; const key = who.role === 'donor' ? 'donor_id' : 'recipient_id';
       const { data, error } = await client.from(table).select(who.role === 'donor' ? 'id,description,lifecycle_status' : 'donations(id,description,lifecycle_status)').eq(key, who.id); if (error) throw error;
-      const states=(data||[]).filter((x:any)=>liveListing(x.donations||x)).map((x:any)=>x.lifecycle_status||x.donations?.lifecycle_status).filter(Boolean); return json({ stats:{ total:states.length, completed:states.filter((s:string)=>s==='completed').length, active:states.filter((s:string)=>['created','pending','matched','accepted','pickup_scheduled','picked_up','delivered'].includes(s)).length, awaiting_approval:states.filter((s:string)=>s==='created').length } });
+      const {data:catalog,error:catalogError}=await client.from('practice_donations').select('stage');
+      if(catalogError)throw catalogError;
+      const states=(data||[]).filter((x:any)=>liveListing(x.donations||x)).map((x:any)=>x.lifecycle_status||x.donations?.lifecycle_status).filter(Boolean);
+      for(const record of catalog||[])states.push(['created','pending','matched','accepted','pickup_scheduled','picked_up','delivered','completed','declined','expired','rejected'][record.stage]);
+      return json({ stats:{ total:states.length, completed:states.filter((s:string)=>s==='completed').length, active:states.filter((s:string)=>['created','pending','matched','accepted','pickup_scheduled','picked_up','delivered'].includes(s)).length, awaiting_approval:states.filter((s:string)=>s==='created').length } });
     }
     if (path.startsWith('/donations/')) {
       const id = path.split('/')[2];
@@ -112,13 +123,22 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
       const table=req.nextUrl.searchParams.get('table')||'food_categories';const allowed=['donations','recipients','food_categories','flags','matching_config'];if(!allowed.includes(table))return fail('Unsupported data table',422);
       const sort=table==='matching_config'?'config_key':table==='food_categories'?'name':'created_at';const select=table==='donations'?donationSelect.replace(',food_categories(name),donor_profiles(business_name,address,latitude,longitude)',''): '*';const {data,error}=await client.from(table).select(select).order(sort,{ascending:false}).limit(1000);if(error)throw error;return json({table,data:table==='donations'?(data||[]).filter(liveListing):data||[]});
     }
-    if (path === '/admin/analytics' && who.role === 'admin') {
+    if (['/admin/analytics','/dashboard'].includes(path) && who.role === 'admin') {
       const [donations,recipients,donors,flags]=await Promise.all([client.from('donations').select('id,lifecycle_status,description'),client.from('recipients').select('user_id,is_verified'),client.from('donor_profiles').select('user_id'),client.from('flags').select('id,status')]);
       for(const r of [donations,recipients,donors,flags])if(r.error)throw r.error;
-      const ds=(donations.data||[]).filter(liveListing),rs=recipients.data||[],fs=flags.data||[];const states:Record<string,number>={};ds.forEach((d:any)=>states[d.lifecycle_status]=(states[d.lifecycle_status]||0)+1);const completed=states.completed||0;
+      const ds=(donations.data||[]).filter(liveListing),rs=recipients.data||[],fs=flags.data||[];const states:Record<string,number>={};ds.forEach((d:any)=>states[d.lifecycle_status]=(states[d.lifecycle_status]||0)+1);const catalog=await client.from('practice_donations').select('stage,listing');
+      if(catalog.error)throw catalog.error;
+      const names=['created','pending','matched','accepted','pickup_scheduled','picked_up','delivered','completed','declined','expired','rejected'];
+      const kitchens=new Set<string>();
+      for(const row of catalog.data||[]){
+        const key=names[row.stage];states[key]=(states[key]||0)+1;kitchens.add(row.listing.donor);
+      }
+      const total=ds.length+ (catalog.data||[]).length;
+      const completed=states.completed||0;
 
 
-      return json({overview:{donors:donors.data?.length||0,organisations:rs.length,food_recovered:completed},accounts:{donors:donors.data?.length||0,recipients:rs.length,verified_recipients:rs.filter((r:any)=>r.is_verified).length},donations:{total:ds.length,completed,awaiting_approval:states.created||0,available:states.pending||0,by_state:states,completion_rate:ds.length?completed/ds.length:null},flags:{pending:fs.filter((f:any)=>f.status==='pending').length}});
+
+      return json({catalog_examples:40+(catalog.data||[]).filter((r:any)=>[7,8].includes(r.stage)).length,overview:{donors:(donors.data?.length||0)+kitchens.size,organisations:rs.length,food_recovered:completed},accounts:{donors:(donors.data?.length||0)+kitchens.size,recipients:rs.length,verified_recipients:rs.filter((r:any)=>r.is_verified).length},donations:{total,completed,awaiting_approval:states.created||0,available:(states.pending||0)+(states.matched||0),by_state:states,completion_rate:total?completed/total:null},flags:{pending:fs.filter((f:any)=>f.status==='pending').length}});
     }
     return fail('Route not found',404);
   } catch (e) { console.error('Community Plate API error',e); return fail('Service temporarily unavailable. Please try again shortly.',500); }

@@ -46,6 +46,8 @@ const stages = [
   "Declined",
   "Expired",
   "Rejected",
+  "Cancelled",
+  "Withdrawn",
 ];
 const steps = [
   "Approve",
@@ -60,9 +62,11 @@ const base = outcomes.map((v) => ({ x: v.slice(0, 5), y: v[5] as 0 | 1 }));
 
 export default function DashboardListings({
   role,
+  children,
   refresh,
 }: {
   role: Role;
+  children: React.ReactNode;
   refresh: number;
 }) {
   const [query, setQuery] = useState(""),
@@ -140,6 +144,50 @@ export default function DashboardListings({
     const partner = ranking.find((o) => d.assigned === o.name) || ranking[0];
     return { ...d, state, partner, ranking };
   });
+  useEffect(() => {
+    const matches = () => {
+      setFilter(2);
+      setQuery("");
+      setLimit(12);
+      document
+        .querySelector(".activity-tools")
+        ?.scrollIntoView({ block: "center" });
+    };
+    window.addEventListener("show-matches", matches);
+    return () => window.removeEventListener("show-matches", matches);
+  }, []);
+  const codes = [
+    "created",
+    "pending",
+    "matched",
+    "accepted",
+    "pickup_scheduled",
+    "picked_up",
+    "delivered",
+    "completed",
+    "declined",
+    "expired",
+    "rejected",
+    "cancelled",
+    "withdrawn",
+  ];
+  const actual = React.Children.toArray(children)
+    .filter(React.isValidElement)
+    .map((element) => {
+      const d = (element.props as { d: import("./lib/api").Donation }).d;
+      return {
+        element,
+        state: codes.indexOf(d.status),
+        text: [d.title, d.id, d.address, d.category, d.donor]
+          .join(" ")
+          .toLowerCase(),
+      };
+    });
+  const visible = actual.filter(
+    (x) =>
+      (filter === -1 || x.state === filter) &&
+      x.text.includes(query.trim().toLowerCase()),
+  );
   const shown = rows.filter(
     (r) =>
       (filter < 0 || r.state === filter) &&
@@ -190,8 +238,8 @@ export default function DashboardListings({
   return (
     <section className="activity-board">
       <p className="activity-note">
-        Shared practice listings · Changes sync across all three dashboards. No
-        physical pickups are arranged.
+        Totals include CP-numbered simulations. Actions on those records update
+        the workflow without arranging a physical pickup.
       </p>
       {error && (
         <p className="notice" role="alert">
@@ -239,7 +287,11 @@ export default function DashboardListings({
           >
             {label}
             <strong>
-              {rows.filter((r) => value === -1 || r.state === value).length}
+              {
+                [...rows, ...actual].filter(
+                  (r) => value === -1 || r.state === value,
+                ).length
+              }
             </strong>
           </button>
         ))}
@@ -248,7 +300,7 @@ export default function DashboardListings({
         <input
           type="search"
           aria-label="Search listings"
-          placeholder="Search dishes, places or partners"
+          placeholder="Search food, locations or donors"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -264,13 +316,15 @@ export default function DashboardListings({
           }}
         >
           <option value={-1}>All stages</option>
-          {stages.map((s, i) => (
-            <option key={s} value={i}>
-              {s}
-            </option>
-          ))}
+          {stages.map((s, i) =>
+            i > 10 && !actual.some((x) => x.state === i) ? null : (
+              <option key={s} value={i}>
+                {s}
+              </option>
+            ),
+          )}
         </select>
-        <span>{shown.length} listings</span>
+        <span>{shown.length + visible.length} listings</span>
       </div>
       <details className="activity-model">
         <summary>Match model · {samples.length} training outcomes</summary>
@@ -281,6 +335,9 @@ export default function DashboardListings({
           are estimates, not measured success rates.
         </p>
       </details>
+      {visible.length > 0 && (
+        <div className="management-list">{visible.map((x) => x.element)}</div>
+      )}
       <div className="journeys">
         {shown.slice(0, limit).map((r) => {
           const { state, id, partner } = r;
@@ -407,7 +464,7 @@ export default function DashboardListings({
           );
         })}
       </div>
-      {shown.length === 0 && (
+      {!visible.length && seed.length > 0 && shown.length === 0 && (
         <p>No matching listings. Try another dish or stage.</p>
       )}
       {shown.length > limit && (
