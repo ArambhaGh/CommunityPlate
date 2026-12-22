@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { User } from '@supabase/supabase-js';
 import { requestSupabase } from '../../../../src/lib/supabase';
 import { modelStatus, train } from '../../../../src/lib/outcome-model';
-import { DEMO_DONATIONS, DEMO_FLAGS, DEMO_LEADERBOARD, DEMO_ORGANISATIONS, demoApprovalResult, publicDemoDonation } from '../../../../src/lib/demo-workspace';
+// Older fixtures without a title prefix, plus the end-to-end test pickup.
+const archivedFixtures = new Set(['3bbdc76a-5320-4326-be9f-ea0a5c14567b','7763c958-4114-48f3-b634-62ea5c86e7d4','bb955adb-bcc5-41d0-85be-0c149ec74024','69a1ecb1-343c-4dc8-be36-73d9eb72d5e0','97610994-f101-422e-b5d1-c6eabf8f4711']);
+function liveListing(row:any){
+ return row && !archivedFixtures.has(row.id) && !/^(?:\[DEMO SEED |Historical demo |QA TEST ONLY)/i.test(row.description||'');
+}
+
 
 // Run API calls close to the project's Mumbai database.
 export const preferredRegion = 'bom1';
@@ -27,24 +32,24 @@ function donationShape(row: any, fullLocation = false) {
   const donor = row.donor_profiles;
   return { id: row.id, title: row.description, description: row.description, donor: donor?.business_name || 'Community donor', address: fullLocation ? donor?.address : 'Location shared after acceptance', category: row.food_categories?.name || 'Food', quantity: row.quantity_value, unit: row.quantity_unit || '', diet: row.diet_type || 'not_specified', storage: row.storage_condition || 'not_specified', pickup_start: row.pickup_start_time, pickup_end: row.pickup_end_time, expires_at: row.expires_at, status: row.lifecycle_status, latitude: fullLocation ? donor?.latitude : null, longitude: fullLocation ? donor?.longitude : null };
 }
-function publicDonationShape(row:any){return {id:row.id,title:row.description,description:row.description,donor:row.donor_name||'Community donor',address:row.is_demo?'Approximate area · demo listing':'Approximate area only',category:row.category||'Food',quantity:row.quantity_value,unit:row.quantity_unit||'',diet:row.diet_type||'not_specified',storage:row.storage_condition||'not_specified',pickup_start:row.pickup_start_time,pickup_end:row.pickup_end_time,expires_at:row.expires_at,status:row.lifecycle_status,contains_nuts:row.contains_nuts,contains_dairy:row.contains_dairy,latitude:row.approx_latitude,longitude:row.approx_longitude,is_demo:Boolean(row.is_demo)};}
-function adminDemoDonation(row:any){return {id:row.id,title:row.title,description:row.description,donor:row.donor,address:row.address,category:row.category,quantity:row.quantity,unit:row.unit,diet:row.diet,storage:row.storage,pickup_start:row.pickup_start,pickup_end:row.pickup_end,expires_at:row.expires_at,status:row.status,latitude:row.latitude,longitude:row.longitude,is_demo:true};}
+function publicDonationShape(row:any){return {id:row.id,title:row.description,description:row.description,donor:row.donor_name||'Community donor',address:'Approximate area only',category:row.category||'Food',quantity:row.quantity_value,unit:row.quantity_unit||'',diet:row.diet_type||'not_specified',storage:row.storage_condition||'not_specified',pickup_start:row.pickup_start_time,pickup_end:row.pickup_end_time,expires_at:row.expires_at,status:row.lifecycle_status,contains_nuts:row.contains_nuts,contains_dairy:row.contains_dairy,latitude:row.approx_latitude,longitude:row.approx_longitude};}
+
 const donationSelect = 'id,donor_id,description,food_category_id,quantity_value,quantity_unit,contains_nuts,contains_dairy,diet_type,storage_condition,pickup_start_time,pickup_end_time,expires_at,lifecycle_status,created_at,updated_at,food_categories(name),donor_profiles(business_name,address,latitude,longitude)';
 
 export async function GET(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   try {
     const { path: parts } = await context.params; const path = `/${parts.join('/')}`; const a = await actor(req);
     if (path === '/health') return json({ ok: true, service: 'Community Plate API', version: 'v2-supabase' });
-    if (path === '/leaderboard') { const {data,error}=await requestSupabase().rpc('get_donor_leaderboard');if(error)throw error;return json({data:data||[],demo_data:!data?.length?DEMO_LEADERBOARD:[]}); }
+    if (path === '/leaderboard') { const {data,error}=await requestSupabase().rpc('get_donor_leaderboard');if(error)throw error;return json({data:(data||[]).filter((r:any)=>!/^Demo Donor |^CommunityPlate Demo |^Community Plate QA /i.test(r.donor_name))}); }
     if (path === '/donations') {
       const client = a?.client || requestSupabase();
       const { data, error } = await client.rpc('get_public_donations',{p_donation_id:null});
-      if (error) throw error; const live=(data||[]).map(publicDonationShape);return json({ data: live.length?live:DEMO_DONATIONS.filter(d=>['pending','matched'].includes(d.status)).map(d=>publicDonationShape(publicDemoDonation(d))),demo_mode:live.length===0 });
+      if(error)throw error; return json({data:(data||[]).filter(liveListing).map(publicDonationShape)});
     }
-    const demoDetail=path.match(/^\/donations\/(demo-donation-[^/]+)$/);
-    if(demoDetail){const d=DEMO_DONATIONS.find(row=>row.id===demoDetail[1]);if(!d)return fail('Donation not found',404);return json({donation:adminDemoDonation(d),history:[{id:'demo-history-1',to_status:d.status,actor_role:'system',note:'Sample record for a guided product demonstration.',created_at:d.pickup_start}],matches:[]});}
+
+
     const publicDetail=path.match(/^\/donations\/([^/]+)$/);
-    if(!a&&publicDetail){const {data,error}=await requestSupabase().rpc('get_public_donations',{p_donation_id:publicDetail[1]}).maybeSingle();if(error)throw error;if(!data)return fail('Donation not found',404);return json({donation:publicDonationShape(data),history:[],matches:[]});}
+    if(!a&&publicDetail){const {data,error}=await requestSupabase().rpc('get_public_donations',{p_donation_id:publicDetail[1]}).maybeSingle();if(error)throw error;if(!liveListing(data))return fail('Donation not found',404);return json({donation:publicDonationShape(data),history:[],matches:[]});}
     if (!a) return fail('Authentication required', 401);
     const { client, actor: who } = a;
     if (path === '/auth/me') return json({ user: { id: who.id, role: who.role, name: who.name, email: who.email, verified: true, active: true } });
@@ -57,16 +62,16 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
     }
     if (path === '/donations/mine' && who.role === 'donor') {
       const { data, error } = await client.from('donations').select(donationSelect).eq('donor_id', who.id).order('created_at', { ascending: false }).limit(200); if (error) throw error;
-      return json({ data: (data || []).map(d => donationShape(d, true)) });
+      return json({ data: (data || []).filter(liveListing).map(d => donationShape(d, true)) });
     }
     if (path === '/recipient/matches' && who.role === 'recipient') {
       const { data, error } = await client.from('matches').select(`*,donations(${donationSelect})`).eq('recipient_id', who.id).eq('status','suggested').order('rank_position').limit(100); if (error) throw error;
-      const now=Date.now(); const eligible=(data||[]).filter((m:any)=>{const d=m.donations;if(!d||!['pending','matched'].includes(d.lifecycle_status))return false;const pickupEnd=Date.parse(d.pickup_end_time);const safeUntil=d.expires_at?Date.parse(d.expires_at):pickupEnd;return Number.isFinite(pickupEnd)&&Number.isFinite(safeUntil)&&pickupEnd>now&&safeUntil>now});
+      const now=Date.now(); const eligible=(data||[]).filter((m:any)=>{const d=m.donations;if(!liveListing(d)||!['pending','matched'].includes(d.lifecycle_status))return false;const pickupEnd=Date.parse(d.pickup_end_time);const safeUntil=d.expires_at?Date.parse(d.expires_at):pickupEnd;return Number.isFinite(pickupEnd)&&Number.isFinite(safeUntil)&&pickupEnd>now&&safeUntil>now});
       return json({ data: eligible.map((m: any) => ({ ...donationShape(m.donations), score: Number(m.score), distance_km: Number(m.distance_km), score_breakdown: m.score_breakdown })) });
     }
     if (path === '/recipient/assignments' && who.role === 'recipient') {
       const { data, error } = await client.from('matches').select(`*,donations(${donationSelect}),pickups(*)`).eq('recipient_id', who.id).eq('status','accepted').order('created_at',{ascending:false}); if (error) throw error;
-      return json({ data: (data || []).map((m: any) => ({ ...donationShape(m.donations, true), score: Number(m.score), distance_km: Number(m.distance_km), scheduled_at: m.pickups?.scheduled_at || null, picked_up_at: m.pickups?.picked_up_at || null, delivered_at: m.pickups?.delivered_at || null })) });
+      return json({ data: (data || []).filter((m:any)=>liveListing(m.donations)).map((m: any) => ({ ...donationShape(m.donations, true), score: Number(m.score), distance_km: Number(m.distance_km), scheduled_at: m.pickups?.scheduled_at || null, picked_up_at: m.pickups?.picked_up_at || null, delivered_at: m.pickups?.delivered_at || null })) });
     }
     if (path === '/notifications') { if (who.role === 'admin') return json({ data: [] }); const { data, error } = await client.from('notifications').select('id,type,message,link,is_read,created_at').eq('owner_id', who.id).order('created_at',{ascending:false}).limit(100); if (error) throw error; return json({ data: data || [] }); }
     if (path === '/admin/ml/status' && who.role === 'admin') {
@@ -77,19 +82,20 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
     if (path === '/dashboard') {
       if (who.role === 'admin') {
         const [donations, recipients, donors, flags] = await Promise.all([
-          client.from('donations').select('id,lifecycle_status'), client.from('recipients').select('user_id,is_verified'), client.from('donor_profiles').select('user_id'), client.from('flags').select('id,status'),
+          client.from('donations').select('id,lifecycle_status,description'), client.from('recipients').select('user_id,is_verified'), client.from('donor_profiles').select('user_id'), client.from('flags').select('id,status'),
         ]);
         for(const r of [donations,recipients,donors,flags])if(r.error)throw r.error;
-        const ds=donations.data||[], rs=recipients.data||[], fs=flags.data||[]; const states:Record<string,number>={}; ds.forEach((d:any)=>states[d.lifecycle_status]=(states[d.lifecycle_status]||0)+1);
+        const ds=(donations.data||[]).filter(liveListing), rs=recipients.data||[], fs=flags.data||[]; const states:Record<string,number>={}; ds.forEach((d:any)=>states[d.lifecycle_status]=(states[d.lifecycle_status]||0)+1);
         const complete=states.completed||0; return json({ donations:{total:ds.length,completed:complete,awaiting_approval:states.created||0,available:states.pending||0,by_state:states,completion_rate:ds.length?complete/ds.length:null}, accounts:{donors:donors.data?.length||0,recipients:rs.length,verified_recipients:rs.filter((r:any)=>r.is_verified).length}, flags:{pending:fs.filter((f:any)=>f.status==='pending').length} });
       }
       const table = who.role === 'donor' ? 'donations' : 'matches'; const key = who.role === 'donor' ? 'donor_id' : 'recipient_id';
-      const { data, error } = await client.from(table).select(who.role === 'donor' ? 'lifecycle_status' : 'donations(lifecycle_status)').eq(key, who.id); if (error) throw error;
-      const states=(data||[]).map((x:any)=>x.lifecycle_status||x.donations?.lifecycle_status).filter(Boolean); return json({ stats:{ total:states.length, completed:states.filter((s:string)=>s==='completed').length, active:states.filter((s:string)=>['created','pending','matched','accepted','pickup_scheduled','picked_up','delivered'].includes(s)).length, awaiting_approval:states.filter((s:string)=>s==='created').length } });
+      const { data, error } = await client.from(table).select(who.role === 'donor' ? 'id,description,lifecycle_status' : 'donations(id,description,lifecycle_status)').eq(key, who.id); if (error) throw error;
+      const states=(data||[]).filter((x:any)=>liveListing(x.donations||x)).map((x:any)=>x.lifecycle_status||x.donations?.lifecycle_status).filter(Boolean); return json({ stats:{ total:states.length, completed:states.filter((s:string)=>s==='completed').length, active:states.filter((s:string)=>['created','pending','matched','accepted','pickup_scheduled','picked_up','delivered'].includes(s)).length, awaiting_approval:states.filter((s:string)=>s==='created').length } });
     }
     if (path.startsWith('/donations/')) {
       const id = path.split('/')[2];
       const { data, error } = await client.from('donations').select(`${donationSelect},matches(id,recipient_id,status,score,distance_km,score_breakdown,rank_position,recipients!matches_recipient_id_fkey(organization_name,profiles(display_name))),donation_status_history(*)`).eq('id',id).single(); if (error) throw error;
+      if(!liveListing(data))return fail('Donation not found',404);
       const isOwner = data.donor_id === who.id; const m = (data.matches||[]).find((x:any)=>x.recipient_id===who.id && ['accepted','suggested'].includes(x.status));
       if (!isOwner && !m && who.role !== 'admin') return fail('You do not have access to this donation',403);
       const full = isOwner || who.role==='admin' || m?.status==='accepted';
@@ -98,20 +104,20 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
     }
     if (path === '/admin/donations' && who.role === 'admin') {
       let q=client.from('donations').select(donationSelect).order('created_at',{ascending:false}).limit(300); const status=req.nextUrl.searchParams.get('status'); if(status) q=q.eq('lifecycle_status',status);
-      const {data,error}=await q;if(error)throw error;const live=(data||[]).map((d:any)=>donationShape(d,true));return json({data:live.length?live:DEMO_DONATIONS.map(adminDemoDonation),demo_mode:live.length===0});
+      const {data,error}=await q;if(error)throw error;return json({data:(data||[]).filter(liveListing).map((d:any)=>donationShape(d,true))});
     }
-    if (path === '/admin/recipients' && who.role === 'admin') { const {data,error}=await client.from('recipients').select('*,profiles!inner(display_name,email,phone)').order('created_at',{ascending:false});if(error)throw error;const live=(data||[]).map((x:any)=>({...x,display_name:x.profiles.display_name,email:x.profiles.email,phone:x.profiles.phone}));return json({data:live.length?live:DEMO_ORGANISATIONS.map(r=>({user_id:r.id,id:r.id,organization_name:r.name,display_name:r.name,email:r.email,phone:'Demo record',address:r.address,latitude:r.latitude,longitude:r.longitude,capacity_meals:r.capacity_meals,max_radius_km:r.max_radius_km,diet_requirement:r.diet_requirement,is_verified:r.is_verified,is_active:r.is_active,is_demo:true})),demo_mode:live.length===0}); }
-    if (path === '/admin/flags' && who.role === 'admin') { const {data,error}=await client.from('flags').select('*').order('created_at',{ascending:false}).limit(200);if(error)throw error;return json({data:data?.length?data:DEMO_FLAGS,demo_mode:!data?.length}); }
+    if (path === '/admin/recipients' && who.role === 'admin') { const {data,error}=await client.from('recipients').select('*,profiles!inner(display_name,email,phone)').order('created_at',{ascending:false});if(error)throw error;const live=(data||[]).map((x:any)=>({...x,display_name:x.profiles.display_name,email:x.profiles.email,phone:x.profiles.phone}));return json({data:live}); }
+    if (path === '/admin/flags' && who.role === 'admin') { const {data,error}=await client.from('flags').select('*').order('created_at',{ascending:false}).limit(200);if(error)throw error;return json({data:data||[]}); }
     if (path === '/admin/data' && who.role === 'admin') {
       const table=req.nextUrl.searchParams.get('table')||'food_categories';const allowed=['donations','recipients','food_categories','flags','matching_config'];if(!allowed.includes(table))return fail('Unsupported data table',422);
-      const sort=table==='matching_config'?'config_key':table==='food_categories'?'name':'created_at';const select=table==='donations'?donationSelect.replace(',food_categories(name),donor_profiles(business_name,address,latitude,longitude)',''): '*';const {data,error}=await client.from(table).select(select).order(sort,{ascending:false}).limit(1000);if(error)throw error;const empty=!(data||[]).length;return json({table,data:empty&&table==='donations'?DEMO_DONATIONS.map(adminDemoDonation):data||[],demo_mode:empty});
+      const sort=table==='matching_config'?'config_key':table==='food_categories'?'name':'created_at';const select=table==='donations'?donationSelect.replace(',food_categories(name),donor_profiles(business_name,address,latitude,longitude)',''): '*';const {data,error}=await client.from(table).select(select).order(sort,{ascending:false}).limit(1000);if(error)throw error;return json({table,data:table==='donations'?(data||[]).filter(liveListing):data||[]});
     }
     if (path === '/admin/analytics' && who.role === 'admin') {
-      const [donations,recipients,donors,flags]=await Promise.all([client.from('donations').select('id,lifecycle_status'),client.from('recipients').select('user_id,is_verified'),client.from('donor_profiles').select('user_id'),client.from('flags').select('id,status')]);
+      const [donations,recipients,donors,flags]=await Promise.all([client.from('donations').select('id,lifecycle_status,description'),client.from('recipients').select('user_id,is_verified'),client.from('donor_profiles').select('user_id'),client.from('flags').select('id,status')]);
       for(const r of [donations,recipients,donors,flags])if(r.error)throw r.error;
-      const ds=donations.data||[],rs=recipients.data||[],fs=flags.data||[];const states:Record<string,number>={};ds.forEach((d:any)=>states[d.lifecycle_status]=(states[d.lifecycle_status]||0)+1);const completed=states.completed||0;
-      const empty=!ds.length&&!rs.length&&!(donors.data||[]).length&&!fs.length;
-      if(empty){const demoStates:Record<string,number>={};DEMO_DONATIONS.forEach(d=>demoStates[d.status]=(demoStates[d.status]||0)+1);const demoCompleted=demoStates.completed||0;return json({demo_mode:true,overview:{donors:2,organisations:DEMO_ORGANISATIONS.length,food_recovered:demoCompleted*45},accounts:{donors:2,recipients:DEMO_ORGANISATIONS.length,verified_recipients:DEMO_ORGANISATIONS.length},donations:{total:DEMO_DONATIONS.length,completed:demoCompleted,awaiting_approval:demoStates.created||0,available:(demoStates.pending||0)+(demoStates.matched||0),by_state:demoStates,completion_rate:demoCompleted/DEMO_DONATIONS.length},flags:{pending:DEMO_FLAGS.filter(f=>f.status==='pending').length}});}
+      const ds=(donations.data||[]).filter(liveListing),rs=recipients.data||[],fs=flags.data||[];const states:Record<string,number>={};ds.forEach((d:any)=>states[d.lifecycle_status]=(states[d.lifecycle_status]||0)+1);const completed=states.completed||0;
+
+
       return json({overview:{donors:donors.data?.length||0,organisations:rs.length,food_recovered:completed},accounts:{donors:donors.data?.length||0,recipients:rs.length,verified_recipients:rs.filter((r:any)=>r.is_verified).length},donations:{total:ds.length,completed,awaiting_approval:states.created||0,available:states.pending||0,by_state:states,completion_rate:ds.length?completed/ds.length:null},flags:{pending:fs.filter((f:any)=>f.status==='pending').length}});
     }
     return fail('Route not found',404);
@@ -213,11 +219,11 @@ async function performAction(client: ReturnType<typeof requestSupabase>, who: Ac
   if (!['donor','recipient','admin'].includes(who.role)) return fail('This action is not allowed for your account',403);
   const actionName=action.replace(/^admin-/,'');
   if (!['approve','reject','accept','decline','schedule-pickup','picked-up','delivered','complete','cancel','withdraw','rematch'].includes(actionName)) return fail('Unknown workflow action',404);
-  if(id.startsWith('demo-donation-')){
-    if(who.role!=='admin'||!['approve','reject','rematch'].includes(actionName))return fail('Demo listings can only be reviewed by an administrator',403);
-    if(actionName==='reject')return json({ok:true,demo_mode:true,status:'rejected',message:'Demo listing rejected in this browser showcase. No database record was changed.'});
-    const result=demoApprovalResult(id);return result?json(result):fail('Demo listing not found',404);
-  }
+
+
+
+
+
   const {data,error}=await client.rpc('transition_donation',{p_donation_id:id,p_action:actionName,p_scheduled_at:body.scheduled_at||null,p_note:body.reason||null});
   if(error){
     const status=error.code==='42501'?403:error.message.includes('not found')?404:error.message.includes('not allowed')||error.message.includes('Cannot')?409:422;

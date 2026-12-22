@@ -1,0 +1,177 @@
+.activity-board {
+  max-width: 1230px;
+  margin: auto;
+  padding: 48px 5% 96px;
+  color: #153f34;
+}
+.activity-heading,
+.activity-tools,
+.journeys header,
+.journeys footer,
+.journeys summary,
+.journeys label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.activity-heading h1 {
+  font:
+    500 clamp(40px, 6vw, 72px)/1.06 Georgia,
+    serif;
+  letter-spacing: -0.05em;
+  margin: 12px 0;
+}
+.activity-note,
+.activity-model,
+.journeys p,
+.journeys small,
+.activity-tools span {
+  font-size: 14px;
+  color: #53685f;
+  line-height: 1.55;
+}
+.activity-totals,
+.journeys {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 26px 0;
+}
+.activity-totals button,
+.journeys article,
+.activity-tools input,
+.activity-tools select {
+  background: white;
+  color: inherit;
+  border: 1px solid #dce5dc;
+  border-radius: 18px;
+  padding: 20px;
+  font: inherit;
+  text-align: left;
+  min-width: 0;
+}
+.activity-totals button {
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.activity-totals strong {
+  display: block;
+  font-size: 32px;
+  margin-top: 8px;
+}
+.activity-totals button[aria-pressed="true"] {
+  background: #163f34;
+  color: #f1ffd2;
+}
+.activity-tools input,
+.activity-tools select {
+  padding: 12px 16px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+.activity-tools input {
+  flex: 1;
+  min-width: min(275px, 100%);
+}
+.activity-board summary {
+  cursor: pointer;
+}
+.activity-model {
+  margin-top: 15px;
+}
+.journeys {
+  grid-template-columns: repeat(auto-fit, minmax(min(305px, 100%), 1fr));
+  align-items: start;
+}
+.journeys article {
+  padding: 22px;
+  box-shadow: 0 4px 15px #173e3406;
+}
+.journeys header span {
+  border-radius: 20px;
+  background: #e7effa;
+  color: #275483;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 11px;
+}
+.journeys header [data-state="0"] {
+  background: #fff0ce;
+  color: #895005;
+}
+.journeys header [data-state="7"] {
+  background: #e2f4d2;
+  color: #235332;
+}
+.journeys header :is([data-state="8"], [data-state="9"], [data-state="10"]) {
+  background: #fae8e2;
+  color: #873d28;
+}
+.journeys h2 {
+  font:
+    500 25px/1.12 Georgia,
+    serif;
+  margin: 22px 0 5px;
+  min-height: 56px;
+  letter-spacing: -0.025em;
+}
+.journeys p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+}
+.journeys h2 + p {
+  margin-bottom: 18px;
+}
+.journeys details {
+  border-top: 1px solid #e3e9e3;
+  margin: 17px 0;
+  padding-top: 16px;
+  font-size: 13px;
+}
+.journeys summary {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.journeys summary b {
+  display: block;
+  margin-top: 5px;
+  font-size: 14px;
+}
+.journeys summary strong {
+  margin-left: auto;
+  font-size: 18px;
+}
+.journeys label {
+  margin: 9px 0;
+}
+.journeys footer {
+  min-height: 40px;
+  font-size: 14px;
+  font-weight: 600;
+  justify-content: flex-start;
+}
+@media (max-width: 760px) {
+  .activity-board {
+    padding-top: 24px;
+  }
+  .activity-totals {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .activity-totals button {
+    padding: 13px;
+    font-size: 12px;
+  }
+  .activity-tools input {
+    width: 100%;
+    flex-basis: 100%;
+  }
+  .journeys article {
+    padding: 17px;
+  }
+}
