@@ -117,6 +117,7 @@ export default function DashboardListings({
   useEffect(() => {
     let active = true;
     let running = false;
+    let previous="";
     async function load() {
       if (running || document.hidden) return;
       running = true;
@@ -127,6 +128,9 @@ export default function DashboardListings({
             ? await client.rpc("my_listing_offers")
             : await client.from("practice_donations").select("*").order("id");
         if (error || !data) throw Error();
+        const snapshot=JSON.stringify(data);
+        if(snapshot===previous)return;
+        previous=snapshot;
         if (active) setLoaded(true);
         if (active)
           setSeed(

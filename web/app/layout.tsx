@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Script from 'next/script';
+import 'leaflet/dist/leaflet.css';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -8,5 +8,11 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><head><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" /></head><body>{children}<Script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" strategy="afterInteractive" /></body></html>;
+  return <html lang="en"><head>
+    <script dangerouslySetInnerHTML={{__html:`
+      if(new URLSearchParams(location.search).get('page')==='explore'){
+        window.plateFeed=fetch('/api/v1/donations').then(r=>r.ok?r.json():null).catch(()=>null);
+      }
+    `}} />
+  </head><body>{children}</body></html>;
 }
