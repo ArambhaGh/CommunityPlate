@@ -31,11 +31,11 @@ async function actor(req: NextRequest): Promise<{ client: ReturnType<typeof requ
 const requireRole = (a: Awaited<ReturnType<typeof actor>>, roles: string[]) => !!a && roles.includes(a.actor.role);
 function donationShape(row: any, fullLocation = false) {
   const donor = row.donor_profiles;
-  return { id: row.id, title: row.description, description: row.description, donor: donor?.business_name || 'Community donor', address: fullLocation ? donor?.address : 'Location shared after acceptance', category: row.food_categories?.name || 'Food', quantity: row.quantity_value, unit: row.quantity_unit || '', diet: row.diet_type || 'not_specified', storage: row.storage_condition || 'not_specified', pickup_start: row.pickup_start_time, pickup_end: row.pickup_end_time, expires_at: row.expires_at, status: row.lifecycle_status, latitude: fullLocation ? donor?.latitude : null, longitude: fullLocation ? donor?.longitude : null };
+  return { id: row.id, delivery_frequency:row.delivery_frequency, title: row.description, description: row.description, donor: donor?.business_name || 'Community donor', address: fullLocation ? donor?.address : 'Location shared after acceptance', category: row.food_categories?.name || 'Food', quantity: row.quantity_value, unit: row.quantity_unit || '', diet: row.diet_type || 'not_specified', storage: row.storage_condition || 'not_specified', pickup_start: row.pickup_start_time, pickup_end: row.pickup_end_time, expires_at: row.expires_at, status: row.lifecycle_status, latitude: fullLocation ? donor?.latitude : null, longitude: fullLocation ? donor?.longitude : null };
 }
 function publicDonationShape(row:any){return {id:row.id,title:row.description,description:row.description,donor:row.donor_name||'Community donor',address:'Approximate area only',category:row.category||'Food',quantity:row.quantity_value,unit:row.quantity_unit||'',diet:row.diet_type||'not_specified',storage:row.storage_condition||'not_specified',pickup_start:row.pickup_start_time,pickup_end:row.pickup_end_time,expires_at:row.expires_at,status:row.lifecycle_status,contains_nuts:row.contains_nuts,contains_dairy:row.contains_dairy,latitude:row.approx_latitude,longitude:row.approx_longitude};}
 
-const donationSelect = 'id,donor_id,description,food_category_id,quantity_value,quantity_unit,contains_nuts,contains_dairy,diet_type,storage_condition,pickup_start_time,pickup_end_time,expires_at,lifecycle_status,created_at,updated_at,food_categories(name),donor_profiles(business_name,address,latitude,longitude)';
+const donationSelect = 'id,donor_id,delivery_frequency,description,food_category_id,quantity_value,quantity_unit,contains_nuts,contains_dairy,diet_type,storage_condition,pickup_start_time,pickup_end_time,expires_at,lifecycle_status,created_at,updated_at,food_categories(name),donor_profiles(business_name,address,latitude,longitude)';
 
 export async function GET(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   try {
@@ -134,8 +134,8 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
         pickup_start_time:r.pickup_start_time,pickup_end_time:r.pickup_end_time,...r,
         donor_profiles:undefined,food_categories:undefined
       }));
-      const entries=catalog.data.map(({id,listing,stage,partner,pickup_start,history})=>({
-        id:'CP-'+(4201+id),description:listing.title,lifecycle_status:codes[stage],donor:listing.donor,
+      const entries=catalog.data.map(({id,listing,stage,partner,pickup_start,history,delivery_frequency})=>({
+        id:'CP-'+(4201+id),delivery_frequency,description:listing.title,lifecycle_status:codes[stage],donor:listing.donor,
         quantity_value:listing.portions,quantity_unit:'portions',area:listing.area,pickup_start_time:pickup_start,
         pickup_end_time:new Date(Date.parse(pickup_start)+3600000).toISOString(),partner,
         created_at:history[0]?.at,updated_at:history.at(-1)?.at
@@ -261,7 +261,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ path: 
       if(expires!==null&&(!Number.isFinite(expires)||expires<=start))return fail('The safe-until time must be after pickup starts.',422);
       if(quantity!==null&&(!Number.isFinite(quantity)||quantity<=0||quantity>100000))return fail('Enter a quantity greater than zero, or leave quantity empty.',422);
       const category=body.food_category_id==null||body.food_category_id===''?null:Number(body.food_category_id);if(category!==null&&(!Number.isInteger(category)||category<1||category>32767))return fail('Choose a valid food category.',422);
-      const {data,error}=await client.rpc('create_donation',{p_description:description,p_food_category_id:category,p_quantity_value:quantity,p_quantity_unit:quantity===null?null:body.quantity_unit||null,p_contains_nuts:!!body.contains_nuts,p_contains_dairy:!!body.contains_dairy,p_diet_type:body.diet_type||null,p_storage_condition:body.storage_condition||null,p_pickup_start_time:body.pickup_start_time,p_pickup_end_time:body.pickup_end_time,p_expires_at:body.expires_at||null,p_pickup_instructions:body.pickup_instructions||null});if(error){const status=error.code==='42501'?403:error.code==='22023'||error.code?.startsWith('23')?422:500;return fail(error.message||'Donation could not be saved.',status);}return json(data,201);
+      const {data,error}=await client.rpc('submit_donation',{p_frequency:body.delivery_frequency||'once',p_description:description,p_food_category_id:category,p_quantity_value:quantity,p_quantity_unit:quantity===null?null:body.quantity_unit||null,p_contains_nuts:!!body.contains_nuts,p_contains_dairy:!!body.contains_dairy,p_diet_type:body.diet_type||null,p_storage_condition:body.storage_condition||null,p_pickup_start_time:body.pickup_start_time,p_pickup_end_time:body.pickup_end_time,p_expires_at:body.expires_at||null,p_pickup_instructions:body.pickup_instructions||null});if(error){const status=error.code==='42501'?403:error.code==='22023'||error.code?.startsWith('23')?422:500;return fail(error.message||'Donation could not be saved.',status);}return json(data,201);
     }
     if(path==='/flags') { const {data,error}=await client.from('flags').insert({reporter_id:who.id,reporter_type:who.role,flagged_type:body.flagged_type,flagged_id:body.flagged_id,reason:body.reason}).select('id').single();if(error)throw error;return json({ok:true,id:data.id},201); }
     const read=path.match(/^\/notifications\/([^/]+)\/read$/);if(read){const {error}=await client.from('notifications').update({is_read:true}).eq('id',read[1]).eq('owner_id',who.id);if(error)throw error;return json({ok:true});}
@@ -294,6 +294,11 @@ async function performAction(client: ReturnType<typeof requestSupabase>, who: Ac
 
 
 
+  if(actionName==='rematch'){
+    if(who.role!=='admin')return fail('Administrator required',403);
+    const {data:row}=await client.from('donations').select('delivery_frequency,lifecycle_status').eq('id',id).maybeSingle();
+    if(row?.lifecycle_status!=='pending'||!['daily','weekly'].includes(row.delivery_frequency))return fail('Only recurring donations with no active offers can be rematched.',409);
+  }
   const {data,error}=await client.rpc('transition_donation',{p_donation_id:id,p_action:actionName,p_scheduled_at:body.scheduled_at||null,p_note:body.reason||null});
   if(error){
     const status=error.code==='42501'?403:error.message.includes('not found')?404:error.message.includes('not allowed')||error.message.includes('Cannot')?409:422;

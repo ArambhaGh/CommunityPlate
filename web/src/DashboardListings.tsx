@@ -135,6 +135,7 @@ export default function DashboardListings({
               id: d.id,
               state: d.stage,
               assigned: d.partner,
+              frequency: d.delivery_frequency,
               start: d.pickup_start,
               history: d.history,
               offers: d.offers,
@@ -255,11 +256,15 @@ export default function DashboardListings({
       );
       setQuery(code);
       setFilter(-1);
-      requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const selected = document.querySelector(
+          '[data-listing="' + (4201 + row.id) + '"] details',
+        ) as HTMLDetailsElement | null;
+        if (selected && data.stage === 2) selected.open = true;
         document
           .querySelector('[data-listing="' + (4201 + row.id) + '"]')
-          ?.scrollIntoView({ block: "start" }),
-      );
+          ?.scrollIntoView({ block: "start" });
+      });
     } catch {
       setError(
         "Could not save this change. Check your role and verification, then refresh the listing.",
@@ -375,6 +380,11 @@ export default function DashboardListings({
         {shown.slice(0, limit).map((r) => {
           const { state, id, partner } = r;
           const start = Date.parse(r.start);
+          const repeat = r.frequency === "daily" || r.frequency === "weekly";
+          const retryMatch =
+            state === 1 && r.history.some((h) => h.stage === 2);
+          const featured =
+            role === "admin" && state === 2 && query === "CP-" + (4201 + id);
           const decisions = new Map<string, string>();
           for (const h of r.history) {
             if (h.stage === 2 && h.organisation)
@@ -388,7 +398,11 @@ export default function DashboardListings({
           for (const name of r.offers) decisions.delete(name);
 
           return (
-            <article key={id} data-listing={4201 + id}>
+            <article
+              key={id}
+              data-listing={4201 + id}
+              className={featured ? "match-focus" : ""}
+            >
               <DonationHeading
                 state={state}
                 code={"CP-" + (4201 + id)}
@@ -399,151 +413,188 @@ export default function DashboardListings({
                 start={r.start}
                 end={new Date(start + 3600000).toISOString()}
               />
-              {role === "admin" && decisions.size > 0 && (
-                <section className="offer-list responses">
-                  <b>Organisation responses</b>
-                  {Array.from(decisions, ([name, status]) => (
-                    <div key={name} className="offer">
-                      <b>{name}</b>
-                      <span data-response={status}>{status}</span>
-                    </div>
-                  ))}
-                </section>
+              {role !== "recipient" && (
+                <small className="frequency">
+                  {r.frequency === "daily"
+                    ? "Daily"
+                    : r.frequency === "weekly"
+                      ? "Weekly"
+                      : "One-time"}
+                </small>
               )}
-              {(state === 1 || state === 2) && (
-                <section className="offer-list">
-                  <b>
-                    {state === 1
-                      ? "Top matches"
-                      : role === "recipient"
-                        ? "Your offer"
-                        : "Waiting for responses"}
-                  </b>
-                  <p>
-                    {state === 1
-                      ? "Find match sends offers to the top three eligible organisations."
-                      : "First acceptance confirms collection. Reply by " +
-                        new Date(r.respond_by!).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                  </p>
-                  {(state === 1
-                    ? r.ranking.slice(0, 3).map((o) => o.name)
-                    : r.offers
-                  ).map((name, i) => {
-                    const option = r.ranking.find((o) => o.name === name);
-                    return (
-                      <div className="offer" key={name}>
-                        <b>
-                          {i + 1}. {name}
-                        </b>
-                        <span>
-                          {option &&
-                            (option.score * 100).toFixed(1) +
-                              "% · " +
-                              option.km +
-                              " km"}
-                        </span>
-                        {state === 2 && role === "admin" && (
-                          <span data-response="Pending">Pending</span>
-                        )}
-                        {state === 2 && role === "recipient" && (
-                          <div>
-                            <button
-                              disabled={pending}
-                              className="mini-action"
-                              onClick={() => advance(r, 3)}
-                            >
-                              Accept
-                            </button>{" "}
-                            <button
-                              disabled={pending}
-                              className="mini-action danger"
-                              onClick={() => advance(r, 8)}
-                            >
-                              Decline
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                  {state === 2 && role !== "recipient" && (
-                    <p>
-                      {r.waiting.length
-                        ? "Next in line · " + r.waiting.join(", ")
-                        : "Final group"}
-                    </p>
+              <div className="match-layout">
+                <div>
+                  {role === "admin" && decisions.size > 0 && (
+                    <section className="offer-list responses">
+                      <b>Organisation responses</b>
+                      {Array.from(decisions, ([name, status]) => (
+                        <div key={name} className="offer">
+                          <b>{name}</b>
+                          <span data-response={status}>{status}</span>
+                        </div>
+                      ))}
+                    </section>
                   )}
-                </section>
-              )}
-              <details>
-                <summary>
-                  {state === 2 ? (
-                    <span>Offer history</span>
-                  ) : partner ? (
-                    <>
-                      <span>
-                        Collection partner<b>{partner.name}</b>
-                      </span>
-                      <strong>{(partner.score * 100).toFixed(1)}%</strong>
-                    </>
-                  ) : (
-                    <span>
-                      {state === 0
-                        ? "Pending review"
-                        : state === 1
-                          ? "Awaiting match"
-                          : "Unassigned"}
-                      <b>{r.ranking.length} eligible organisations</b>
-                    </span>
-                  )}
-                  <ChevronDown size={15} />
-                </summary>
-                {partner && (
-                  <>
-                    {" "}
-                    <p>
-                      {partner.km} km away · Capacity {partner.capacity}
-                    </p>
-                    {FEATURES.map((f, i) => (
-                      <label key={f}>
-                        {
-                          [
-                            "Distance",
-                            "Time available",
-                            "Capacity",
-                            "Food fit",
-                            "Reliability",
-                          ][i]
-                        }
-                        <meter value={partner.features[f]} max={1} />
-                      </label>
-                    ))}
-                  </>
-                )}
-                {state !== 2 &&
-                  state !== 1 &&
-                  r.ranking
-                    .filter((o) => o.name !== partner?.name)
-                    .slice(0, 2)
-                    .map((o) => (
-                      <p key={o.name}>
-                        {o.name} · {(100 * o.score).toFixed(1)}%
+                  {(state === 1 || state === 2) && (
+                    <section className="offer-list">
+                      <b>
+                        {state === 1
+                          ? "Top matches"
+                          : role === "recipient"
+                            ? "Your offer"
+                            : "Waiting for responses"}
+                      </b>
+                      <p>
+                        {state === 1
+                          ? "Find match sends offers to the top three eligible organisations."
+                          : "First acceptance confirms collection. Reply by " +
+                            new Date(r.respond_by!).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
                       </p>
-                    ))}
-                <h4>Timeline</h4>
-                {r.history.map((h, i) => (
-                  <p key={i}>
-                    {h.organisation && h.stage === 2
-                      ? "Declined"
-                      : stages[h.stage]}{" "}
-                    · {h.organisation || h.role} ·{" "}
-                    {new Date(h.at).toLocaleDateString()}
-                  </p>
-                ))}
-              </details>
+                      {(state === 1
+                        ? r.ranking.slice(0, 3).map((o) => o.name)
+                        : r.offers
+                      ).map((name, i) => {
+                        const option = r.ranking.find((o) => o.name === name);
+                        return (
+                          <div
+                            className="offer"
+                            key={name}
+                            data-top={i === 0 && role === "admin"}
+                          >
+                            <b>
+                              {i === 0 && role === "admin" && (
+                                <small className="best-label">Top match</small>
+                              )}
+                              {i + 1}. {name}
+                            </b>
+                            <span>
+                              {option &&
+                                (option.score * 100).toFixed(1) +
+                                  "% · " +
+                                  option.km +
+                                  " km"}
+                            </span>
+                            {state === 2 && role === "admin" && (
+                              <span data-response="Pending">Pending</span>
+                            )}
+                            {state === 2 && role === "recipient" && (
+                              <div>
+                                <button
+                                  disabled={pending}
+                                  className="mini-action"
+                                  onClick={() => advance(r, 3)}
+                                >
+                                  Accept
+                                </button>{" "}
+                                <button
+                                  disabled={pending}
+                                  className="mini-action danger"
+                                  onClick={() => advance(r, 8)}
+                                >
+                                  Decline
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                      {state === 2 && role !== "recipient" && (
+                        <p>
+                          {r.waiting.length
+                            ? "Next in line · " + r.waiting.join(", ")
+                            : "Final group"}
+                        </p>
+                      )}
+                    </section>
+                  )}
+                </div>
+                <details>
+                  <summary>
+                    {state === 2 ? (
+                      <span>Donation timeline</span>
+                    ) : partner ? (
+                      <>
+                        <span>
+                          Collection partner<b>{partner.name}</b>
+                        </span>
+                        <strong>{(partner.score * 100).toFixed(1)}%</strong>
+                      </>
+                    ) : (
+                      <span>
+                        {state === 0
+                          ? "Pending review"
+                          : state === 1
+                            ? "Awaiting match"
+                            : "Unassigned"}
+                        <b>{r.ranking.length} eligible organisations</b>
+                      </span>
+                    )}
+                    <ChevronDown size={15} />
+                  </summary>
+                  {partner && (
+                    <>
+                      {" "}
+                      <p>
+                        {partner.km} km away · Capacity {partner.capacity}
+                      </p>
+                      {FEATURES.map((f, i) => (
+                        <label key={f}>
+                          {
+                            [
+                              "Distance",
+                              "Time available",
+                              "Capacity",
+                              "Food fit",
+                              "Reliability",
+                            ][i]
+                          }
+                          <meter value={partner.features[f]} max={1} />
+                        </label>
+                      ))}
+                    </>
+                  )}
+                  {state !== 2 &&
+                    state !== 1 &&
+                    r.ranking
+                      .filter((o) => o.name !== partner?.name)
+                      .slice(0, 2)
+                      .map((o) => (
+                        <p key={o.name}>
+                          {o.name} · {(100 * o.score).toFixed(1)}%
+                        </p>
+                      ))}
+                  <ol className="event-list">
+                    {r.history
+                      .slice()
+                      .reverse()
+                      .map((h, i) => (
+                        <li key={i}>
+                          <b>
+                            {h.organisation && (h.stage === 2 || h.stage === 8)
+                              ? "Declined"
+                              : h.stage === 2
+                                ? "Offers sent"
+                                : h.stage === 1 && h.role === "system"
+                                  ? "Offers closed"
+                                  : stages[h.stage]}
+                          </b>
+                          <span>
+                            {h.organisation || h.role} ·{" "}
+                            {new Date(h.at).toLocaleString("en-IN", {
+                              day: "numeric",
+                              month: "short",
+                              hour: "numeric",
+                              minute: "2-digit",
+                            })}
+                          </span>
+                        </li>
+                      ))}
+                  </ol>
+                </details>
+              </div>
               <footer>
                 {state === 2 ? (
                   <span>Awaiting acceptance</span>
@@ -557,6 +608,8 @@ export default function DashboardListings({
                         : "Donor"}{" "}
                     · {steps[state]}
                   </span>
+                ) : retryMatch && !repeat ? (
+                  <span>Offers closed</span>
                 ) : steps[state] ? (
                   <>
                     <button
@@ -564,7 +617,7 @@ export default function DashboardListings({
                       disabled={pending}
                       onClick={() => advance(r, state + 1)}
                     >
-                      {steps[state]}
+                      {retryMatch ? "Rematch" : steps[state]}
                     </button>
                     {[0, 2].includes(state) && (
                       <button

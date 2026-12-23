@@ -10,6 +10,7 @@ type Option = {
 export type Listing = {
   id: number;
   state: number;
+  frequency?: string;
   assigned: string | null;
   start: string;
   title: string;

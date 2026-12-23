@@ -196,3 +196,20 @@
 .offer [data-response="Accepted"] {background:#dff3d7;color:#215627}
 .offer [data-response="Declined"] {background:#ffe7df;color:#8e301e}
 .offer [data-response="Closed"],.offer [data-response="Timed out"] {background:#e5eae6;color:#445449}
+.journeys h2 {margin:14px 0 4px;min-height:0}
+.journeys h2 + p {margin-bottom:10px}
+.journeys .frequency {display:inline-block;font-size:12px;font-weight:600;margin:4px 0 8px;color:#385747}
+.journeys .offer-list {margin:8px 0 16px;background:#f7f9f6}
+.journeys .offer-list p {font-size:13px}
+.journeys .offer[data-top=true] {background:#e4f2de;padding:12px;border-radius:12px;border:0;margin:12px 0}
+.journeys .best-label {display:block;text-transform:uppercase;font-size:10px;letter-spacing:.12em;color:#31613d;margin-bottom:4px}
+.match-layout>* {min-width:0}
+.journeys .match-layout details {margin:8px 0 16px}
+.match-layout summary {font-weight:600}
+.event-list {list-style:none;margin:14px 0 0;padding:0 0 0 6px}
+.event-list li {position:relative;padding:0 0 16px 17px;border-left:1px solid #cadbce}
+.event-list li:last-child {border-color:transparent;padding-bottom:0}
+.event-list li:before {content:"";position:absolute;background:#99b69f;width:9px;height:9px;border-radius:50%;left:-5px;top:4px}
+.event-list li:first-child:before {background:#164936;box-shadow:0 0 0 3px #d7edd6}
+.event-list span {display:block;color:#54675e;font-size:12px;margin-top:4px}
+@media(min-width:820px){.match-focus .match-layout{display:grid;grid-template-columns:1.3fr 1fr;gap:24px}}
