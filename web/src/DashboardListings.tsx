@@ -112,6 +112,7 @@ export default function DashboardListings({
     [pending, setPending] = useState(false),
     [error, setError] = useState(""),
     [retry, setRetry] = useState(0);
+  const [config, setConfig] = useState<Record<string, number>>({});
   const [loaded, setLoaded] = useState(false);
   const [message, setMessage] = useState("");
   useEffect(() => {
@@ -124,14 +125,20 @@ export default function DashboardListings({
       running = true;
       try {
         const client = browserSupabase();
-        const { data, error } =
+        const [{ data, error }, model] = await Promise.all([
           role === "recipient"
-            ? await client.rpc("my_listing_offers")
-            : await client.from("practice_donations").select("*").order("id");
-        if (error || !data) throw Error();
+            ? client.rpc("my_listing_offers")
+            : client.from("practice_donations").select("*").order("id"),
+          client.from("matching_config").select("config_key,config_value").like("config_key", "ml_%").order("config_key"),
+        ]);
+        if (error || !data || model.error || !model.data) throw Error();
+        const values = Object.fromEntries(model.data.map(r => [r.config_key, Number(r.config_value)]));
+        if (!values.ml_active || !Number.isFinite(values.ml_bias) ||
+            FEATURES.some(key => !Number.isFinite(values["ml_" + key]))) throw Error();
         if(active)setError(old=>old===loadError?"":old);
-        const snapshot=JSON.stringify(data);
-        if(snapshot===previous)return;
+        const snapshot=JSON.stringify([data,values]);
+        if(snapshot===previous || !active)return;
+        setConfig(values);
         previous=snapshot;
         if (active) setLoaded(true);
         if (active)
@@ -166,7 +173,7 @@ export default function DashboardListings({
       window.removeEventListener("online", load);
     };
   }, [refresh, retry, role]);
-  const { rows, count } = useMemo(() => rankListings(seed), [seed]);
+  const { rows, count } = useMemo(() => rankListings(seed, config), [seed, config]);
   useEffect(() => {
     const target = sessionStorage.getItem("openDonation");
     if (target) {
@@ -237,6 +244,7 @@ export default function DashboardListings({
           body: JSON.stringify({ from: row.state, stage }),
         },
       );
+      if (stage === 7 || stage === 8) setRetry(n => n + 1);
       if (data.declined) {
         setSeed((items) => items.filter((x) => x.id !== row.id));
         setQuery("");
@@ -378,9 +386,7 @@ export default function DashboardListings({
         <summary>Match model · {count} training outcomes</summary>
         <p>
           Logistic regression ranks partners with enough capacity using
-          distance, time, capacity, food fit and reliability. Scores use 40
-          initial outcomes plus completions and declines you record here. They
-          are estimates, not measured success rates.
+          distance, time, capacity, food fit and reliability. The same model learns from completed and declined offers across all donations. Scores estimate match potential.
         </p>
       </details>
       <div className="journeys">

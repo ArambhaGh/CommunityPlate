@@ -22,26 +22,10 @@ export function probability(features: Features, coefficients: number[], bias: nu
   return 1/(1+Math.exp(-Math.max(-30,Math.min(30,z))));
 }
 
-export function modelStatus(rows: Array<{outcome:boolean;features:unknown}>, config: Record<string,number>) {
-  const examples=validSamples(rows);const positives=examples.filter(s=>s.y===1).length;const negatives=examples.length-positives;
+export function modelStatus(config: Record<string,number>) {
+  const positives=config.ml_positive_examples, negatives=config.ml_negative_examples;
   const active=Boolean(config.ml_active)&&FEATURES.every(feature=>Number.isFinite(config[`ml_${feature}`]));
-  return {model_type:'Regularized logistic regression',active,training_examples:examples.length,positive_examples:positives,negative_examples:negatives,minimum_examples:MIN_TOTAL,minimum_per_class:MIN_CLASS,features:[...FEATURES],coefficients:active?Object.fromEntries(FEATURES.map(f=>[f,Number(config[`ml_${f}`].toFixed(4))])):null,intercept:active?Number((config.ml_bias||0).toFixed(4)):null,message:active?'Learned ranking is active and trained from recorded match outcomes.':'Not enough recorded outcomes yet. The explainable score remains active until there are at least 20 examples, including 5 completed and 5 declined or withdrawn matches.'};
-}
-
-export function validSamples(rows: Array<{outcome:boolean;features:unknown}>):Sample[] {
-  return rows.flatMap(row=>{
-    if(!row.features||typeof row.features!=='object')return [];
-    const values=FEATURES.map(f=>Number((row.features as any)[f]?.value));
-    if(values.some(v=>!Number.isFinite(v)||v<0||v>1))return [];
-    return [{x:values,y:row.outcome?1 as const:0 as const}];
-  });
-}
-
-export function train(rows: Array<{outcome:boolean;features:unknown}>) {
-  const samples=validSamples(rows);const positive=samples.filter(s=>s.y===1).length;const negative=samples.length-positive;
-  if(samples.length<MIN_TOTAL||positive<MIN_CLASS||negative<MIN_CLASS)return {ready:false,total:samples.length,positive,negative};
-  const result=fit(samples);
-  return {ready:true,total:samples.length,positive,negative,bias:result.bias,coefficients:Object.fromEntries(FEATURES.map((name,i)=>[`ml_${name}`,result.weights[i]]))};
+  return {model_type:'Regularized logistic regression',active,training_examples:config.ml_trained_examples,positive_examples:positives,negative_examples:negatives,minimum_examples:MIN_TOTAL,minimum_per_class:MIN_CLASS,features:[...FEATURES],coefficients:active?Object.fromEntries(FEATURES.map(f=>[f,Number(config[`ml_${f}`].toFixed(4))])):null,intercept:active?Number((config.ml_bias||0).toFixed(4)):null,message:active?'Learned ranking is active and trained from recorded match outcomes.':'Not enough recorded outcomes yet. The explainable score remains active until there are at least 20 examples, including 5 completed and 5 declined or withdrawn matches.'};
 }
 
 export function classroomDemo() {

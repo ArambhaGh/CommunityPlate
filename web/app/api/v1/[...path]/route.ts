@@ -1,8 +1,8 @@
-import {codes,rankListings} from '../../../../src/lib/listing-model';
+import {codes} from '../../../../src/lib/listing-model';
 import { NextRequest, NextResponse } from 'next/server';
 import type { User } from '@supabase/supabase-js';
 import { requestSupabase } from '../../../../src/lib/supabase';
-import { modelStatus, train } from '../../../../src/lib/outcome-model';
+import { modelStatus } from '../../../../src/lib/outcome-model';
 // Older fixtures without a title prefix, plus the end-to-end test pickup.
 const archivedFixtures = new Set(['3bbdc76a-5320-4326-be9f-ea0a5c14567b','7763c958-4114-48f3-b634-62ea5c86e7d4','bb955adb-bcc5-41d0-85be-0c149ec74024','69a1ecb1-343c-4dc8-be36-73d9eb72d5e0','97610994-f101-422e-b5d1-c6eabf8f4711']);
 function liveListing(row:any){
@@ -95,9 +95,9 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
     }
     if (path === '/notifications') { if (who.role === 'admin') return json({ data: [] }); const { data, error } = await client.from('notifications').select('id,type,message,link,is_read,created_at').eq('owner_id', who.id).order('created_at',{ascending:false}).limit(100); if (error) throw error; return json({ data: data || [] }); }
     if (path === '/admin/ml/status' && who.role === 'admin') {
-      const [rows,config]=await Promise.all([client.from('ml_outcomes').select('outcome,features').limit(5000),client.from('matching_config').select('config_key,config_value').like('config_key','ml_%')]);
-      if(rows.error)throw rows.error;if(config.error)throw config.error;
-      const values=Object.fromEntries((config.data||[]).map((r:any)=>[r.config_key,Number(r.config_value)]));return json(modelStatus(rows.data||[],values));
+      const config=await client.from('matching_config').select('config_key,config_value').like('config_key','ml_%');
+      if(config.error)throw config.error;
+      const values=Object.fromEntries((config.data||[]).map((r:any)=>[r.config_key,Number(r.config_value)]));return json(modelStatus(values));
     }
     if (path === '/dashboard' && who.role!=='admin') {
       const table = who.role === 'donor' ? 'donations' : 'matches'; const key = who.role === 'donor' ? 'donor_id' : 'recipient_id';
@@ -161,7 +161,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
 
 
 
-      return json({catalog_examples:40+(catalog.data||[]).filter((r:any)=>[7,8].includes(r.stage)).length,overview:{donors:(donors.data?.length||0)+kitchens.size,organisations:rs.length,food_recovered:completed},accounts:{donors:(donors.data?.length||0)+kitchens.size,recipients:rs.length,verified_recipients:rs.filter((r:any)=>r.is_verified).length},donations:{total,completed,awaiting_approval:states.created||0,available:(states.pending||0)+(states.matched||0),by_state:states,completion_rate:total?completed/total:null},flags:{pending:fs.filter((f:any)=>f.status==='pending').length}});
+      return json({overview:{donors:(donors.data?.length||0)+kitchens.size,organisations:rs.length,food_recovered:completed},accounts:{donors:(donors.data?.length||0)+kitchens.size,recipients:rs.length,verified_recipients:rs.filter((r:any)=>r.is_verified).length},donations:{total,completed,awaiting_approval:states.created||0,available:(states.pending||0)+(states.matched||0),by_state:states,completion_rate:total?completed/total:null},flags:{pending:fs.filter((f:any)=>f.status==='pending').length}});
     }
     return fail('Route not found',404);
   } catch (e) { console.error('Community Plate API error',e); return fail('Service temporarily unavailable. Please try again shortly.',500); }
@@ -210,12 +210,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ path: 
       const change:{stage:number;partner?:string;offers?:string[]}={stage};
       if(stage===2){
         if(who.role!=='admin'||from!==1)return fail('Approval required',403);
-        const {data,error}=await client.from('practice_donations').select('*').order('id');
-        if(error)throw error;
-        const {rows}=rankListings(data.map(r=>({...r.listing,id:r.id,state:r.stage,assigned:r.partner})));
-        const best=rows.find(r=>r.id===id)?.ranking;
-        if(!best?.length)return fail('No eligible partner',409);
-        change.offers=best.map(o=>o.name);
+        // Supabase ranks eligible partners before opening the first round.
       } else if(from===2){
         if(typeof body.organisation!=='string')return fail('Select an organisation',422);
         change.partner=body.organisation;
@@ -252,11 +247,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ path: 
       return fail('Unsupported data operation',422);
     }
     if(path==='/admin/ml/train'&&who.role==='admin'){
-      const {data:rows,error}=await client.from('ml_outcomes').select('outcome,features').limit(5000);if(error)throw error;
-      const result=train(rows||[]);if(!result.ready)return json({trained:false,message:'More completed and declined matches are needed before training.',...result});
-      const values:any={ml_active:1,ml_trained_examples:result.total,ml_positive_examples:result.positive,ml_negative_examples:result.negative,ml_bias:result.bias};Object.assign(values,result.coefficients);
-      const payload=Object.entries(values).map(([config_key,config_value])=>({config_key,config_value,description:'Learned logistic regression model metadata and feature coefficient'}));const {error:saveError}=await client.from('matching_config').upsert(payload,{onConflict:'config_key'});if(saveError)throw saveError;
-      return json({trained:true,...result});
+      const {data:trained,error}=await client.rpc('retrain_matches');
+      if(error)throw error;
+      return json({trained,message:trained?'Model updated.':'More completed and declined matches are needed before training.'});
     }
     if(path==='/donations'){
       if(who.role!=='donor')return fail('Only donors can create donations',403);
