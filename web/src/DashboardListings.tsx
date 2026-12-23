@@ -127,7 +127,7 @@ export default function DashboardListings({
         const client = browserSupabase();
         const [{ data, error }, model] = await Promise.all([
           role === "recipient"
-            ? client.rpc("my_listing_offers")
+            ? client.rpc("my_listing_offers", {}, { get: true })
             : client.from("practice_donations").select("*").order("id"),
           client.from("matching_config").select("config_key,config_value").like("config_key", "ml_%").order("config_key"),
         ]);

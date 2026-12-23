@@ -1,5 +1,4 @@
 import {fetchWithDeadline} from './network';
-import { createBrowserClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -15,6 +14,7 @@ export function browserSupabase() {
     // use Supabase cookies for server rendering. Use the standard browser
     // storage so Chrome reliably keeps the session across page reloads.
     browserClient = createClient(url, key, {
+      db: { retry: false },
       global: { fetch: fetchWithDeadline },
       auth: {
         storage: window.localStorage,
@@ -38,8 +38,11 @@ export async function restoreBrowserSession() {
 
       // Migrate a session created by the previous cookie-backed client once,
       // preserving existing signed-in users during this storage change.
+      if (!document.cookie.split(';').some(c => /^sb-.*-auth-token(?:[.]\d+)?=/.test(c.trim()))) return;
+      const { createBrowserClient } = await import('@supabase/ssr');
       const legacy = createBrowserClient(url, key, {
         isSingleton: false,
+        global: { fetch: fetchWithDeadline },
         auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
       });
       const { data: previous, error: previousError } = await legacy.auth.getSession();
@@ -60,6 +63,7 @@ export function requestSupabase(accessToken?: string) {
   if (!url || !key) throw new Error('Supabase is not configured. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.');
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : {},
+    db: { retry: false },
+    global: { fetch: fetchWithDeadline, headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} },
   });
 }

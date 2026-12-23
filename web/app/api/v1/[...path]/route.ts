@@ -20,11 +20,13 @@ async function actor(req: NextRequest): Promise<{ client: ReturnType<typeof requ
   const token = tokenOf(req); if (!token) return null;
   const client = requestSupabase(token);
   const { data: { user }, error } = await client.auth.getUser(token);
+  if (error && (!error.status || error.status >= 500 || error.status === 429)) throw error;
   if (error || !user) return null;
-  const [{data:profile},{data:admin}]=await Promise.all([
+  const [{data:profile,error:profileError},{data:admin,error:adminError}]=await Promise.all([
     client.from('profiles').select('role,display_name,email').eq('id',user.id).maybeSingle(),
     client.from('admin_roles').select('user_id').eq('user_id',user.id).maybeSingle()
   ]);
+  if (profileError || adminError) throw profileError || adminError;
   const role = admin ? 'admin' : profile?.role;
   if (!role) return null;
   return { client, user, actor: { id: user.id, role, name: profile?.display_name || user.email || '', email: profile?.email || user.email || '' } };
@@ -76,8 +78,11 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
     if (path === '/profile') {
       if (who.role === 'admin') return json({ profile: { name: who.name, email: who.email } });
       const table = who.role === 'donor' ? 'donor_profiles' : 'recipients';
-      const { data, error } = await client.from(table).select('*').eq('user_id', who.id).single(); if (error) throw error;
-      const { data: base, error: baseError } = await client.from('profiles').select('display_name,email,phone').eq('id', who.id).single(); if (baseError) throw baseError;
+      const [{data,error},{data:base,error:baseError}] = await Promise.all([
+        client.from(table).select('*').eq('user_id', who.id).single(),
+        client.from('profiles').select('display_name,email,phone').eq('id', who.id).single()
+      ]);
+      if(error || baseError) throw error || baseError;
       return json({ profile: { ...data, display_name: base.display_name, email: base.email, phone: base.phone } });
     }
     if (path === '/donations/mine' && who.role === 'donor') {
@@ -164,7 +169,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
       return json({overview:{donors:(donors.data?.length||0)+kitchens.size,organisations:rs.length,food_recovered:completed},accounts:{donors:(donors.data?.length||0)+kitchens.size,recipients:rs.length,verified_recipients:rs.filter((r:any)=>r.is_verified).length},donations:{total,completed,awaiting_approval:states.created||0,available:(states.pending||0)+(states.matched||0),by_state:states,completion_rate:total?completed/total:null},flags:{pending:fs.filter((f:any)=>f.status==='pending').length}});
     }
     return fail('Route not found',404);
-  } catch (e) { console.error('Community Plate API error',e); return fail('Service temporarily unavailable. Please try again shortly.',500); }
+  } catch (e) { console.error('Community Plate API error',e); return fail('Service temporarily unavailable. Please try again shortly.',503); }
 }
 
 export async function POST(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
@@ -192,7 +197,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ path: 
       if(error && (!error.status || error.status>=500))return fail('Sign-in is temporarily unavailable. Try again shortly.',503);
       if(error?.code==='email_not_confirmed')return json({error:'Please confirm your email before signing in.',needs_confirmation:true},401);
       if(error||!data.user||!data.session)return fail('Invalid email or password. Check your account type and try again.',401);
-      const userClient=requestSupabase(data.session.access_token);const [{data:profile},{data:admin}]=await Promise.all([userClient.from('profiles').select('role,display_name,email').eq('id',data.user.id).maybeSingle(),userClient.from('admin_roles').select('user_id').eq('user_id',data.user.id).maybeSingle()]);const role=admin?'admin':profile?.role;
+      const userClient=requestSupabase(data.session.access_token);const [{data:profile,error:profileError},{data:admin,error:adminError}]=await Promise.all([userClient.from('profiles').select('role,display_name,email').eq('id',data.user.id).maybeSingle(),userClient.from('admin_roles').select('user_id').eq('user_id',data.user.id).maybeSingle()]);if(profileError||adminError)return fail('Account verification unavailable',503);const role=admin?'admin':profile?.role;
       if(!role||role!==body.role){await userClient.auth.signOut();return fail('This account does not have the selected role',403);}
       return json({token:data.session.access_token,refresh_token:data.session.refresh_token,expires_at:data.session.expires_at,token_type:'Bearer',user:{id:data.user.id,role,name:profile?.display_name||data.user.email||'Community member',email:profile?.email||data.user.email||''}});
     }

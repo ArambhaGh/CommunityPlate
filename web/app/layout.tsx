@@ -11,8 +11,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return <html lang="en"><head>
     <link rel="preconnect" href={process.env.NEXT_PUBLIC_SUPABASE_URL} crossOrigin="anonymous" />
     <script dangerouslySetInnerHTML={{__html:`
-      if(new URLSearchParams(location.search).get('page')==='explore'){
-        window.plateFeed=fetch('/api/v1/donations',{signal:AbortSignal.timeout(3500)}).then(r=>r.ok?r.json():null).catch(()=>null);
+      if((new URLSearchParams(location.search).get('page')||location.pathname.slice(1))==='explore'){
+        window.plateFeed=fetch('/api/v1/donations',{signal:AbortSignal.timeout(2400)}).then(r=>r.ok?r.json():null).catch(()=>null);
       }
     `}} />
   </head><body>{children}</body></html>;
