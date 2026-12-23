@@ -98,7 +98,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
     if (path === '/dashboard' && who.role!=='admin') {
       const table = who.role === 'donor' ? 'donations' : 'matches'; const key = who.role === 'donor' ? 'donor_id' : 'recipient_id';
       const { data, error } = await client.from(table).select(who.role === 'donor' ? 'id,description,lifecycle_status' : 'donations(id,description,lifecycle_status)').eq(key, who.id); if (error) throw error;
-      const {data:catalog,error:catalogError}=await client.from('practice_donations').select('stage');
+      const {data:catalog,error:catalogError}=await (who.role==='recipient'?client.rpc('my_listing_offers'):client.from('practice_donations').select('stage'));
       if(catalogError)throw catalogError;
       const states=(data||[]).filter((x:any)=>liveListing(x.donations||x)).map((x:any)=>x.lifecycle_status||x.donations?.lifecycle_status).filter(Boolean);
       for(const record of catalog||[])states.push(['created','pending','matched','accepted','pickup_scheduled','picked_up','delivered','completed','declined','expired','rejected'][record.stage]);
@@ -198,6 +198,11 @@ export async function POST(req: NextRequest, context: { params: Promise<{ path: 
       const id=Number(advance[1])-4201;
       const {from,stage}=body;
       if(!Number.isInteger(from)||!Number.isInteger(stage))return fail('Invalid stage',422);
+      if(who.role==='recipient'){
+        const {data,error}=await client.rpc('answer_listing',{p_id:id,p_from:from,p_stage:stage,p_partner:body.organisation??null});
+        if(error||!data)return fail('This offer is unavailable for your organisation.',403);
+        return json(data);
+      }
       const change:{stage:number;partner?:string;offers?:string[]}={stage};
       if(stage===2){
         if(who.role!=='admin'||from!==1)return fail('Approval required',403);

@@ -192,3 +192,7 @@
 .offer-list .offer {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:12px 0;border-top:1px solid #d8e4d6;font-size:14px}
 .offer-list .offer span {font-variant-numeric:tabular-nums}
 .offer-list .offer div {width:100%}
+.offer [data-response] {background:#fff2ce;color:#754900;border-radius:20px;padding:5px 10px;font-weight:600}
+.offer [data-response="Accepted"] {background:#dff3d7;color:#215627}
+.offer [data-response="Declined"] {background:#ffe7df;color:#8e301e}
+.offer [data-response="Closed"],.offer [data-response="Timed out"] {background:#e5eae6;color:#445449}

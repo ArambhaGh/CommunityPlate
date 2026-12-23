@@ -112,6 +112,7 @@ export default function DashboardListings({
     [pending, setPending] = useState(false),
     [error, setError] = useState(""),
     [retry, setRetry] = useState(0);
+  const [loaded, setLoaded] = useState(false);
   const [message, setMessage] = useState("");
   useEffect(() => {
     let active = true;
@@ -120,14 +121,16 @@ export default function DashboardListings({
       if (running || document.hidden) return;
       running = true;
       try {
-        const { data, error } = await browserSupabase()
-          .from("practice_donations")
-          .select("*")
-          .order("id");
-        if (error || !data?.length) throw Error();
+        const client = browserSupabase();
+        const { data, error } =
+          role === "recipient"
+            ? await client.rpc("my_listing_offers")
+            : await client.from("practice_donations").select("*").order("id");
+        if (error || !data) throw Error();
+        if (active) setLoaded(true);
         if (active)
           setSeed(
-            data.map((d) => ({
+            data.map((d: any) => ({
               ...d.listing,
               id: d.id,
               state: d.stage,
@@ -153,7 +156,7 @@ export default function DashboardListings({
       clearInterval(timer);
       window.removeEventListener("focus", load);
     };
-  }, [refresh, retry]);
+  }, [refresh, retry, role]);
   const { rows, count } = useMemo(() => rankListings(seed), [seed]);
   useEffect(() => {
     const target = sessionStorage.getItem("openDonation");
@@ -213,11 +216,7 @@ export default function DashboardListings({
           .includes(query.trim().toLowerCase()),
     );
 
-  async function advance(
-    row: (typeof rows)[number],
-    stage: number,
-    organisation?: string,
-  ) {
+  async function advance(row: (typeof rows)[number], stage: number) {
     setPending(true);
     setError("");
     setMessage("");
@@ -226,9 +225,15 @@ export default function DashboardListings({
         "/donations/CP-" + (4201 + row.id) + "/advance",
         {
           method: "POST",
-          body: JSON.stringify({ from: row.state, stage, organisation }),
+          body: JSON.stringify({ from: row.state, stage }),
         },
       );
+      if (data.declined) {
+        setSeed((items) => items.filter((x) => x.id !== row.id));
+        setQuery("");
+        setMessage("CP-" + (4201 + row.id) + " · Offer declined");
+        return;
+      }
       setSeed((items) =>
         items.map((item) =>
           item.id === row.id
@@ -284,7 +289,7 @@ export default function DashboardListings({
           {message}
         </p>
       )}
-      {!seed.length && !error && <p>Loading donations…</p>}
+      {!loaded && !error && <p>Loading donations…</p>}
       <div className="activity-totals">
         {[
           [
@@ -370,6 +375,17 @@ export default function DashboardListings({
         {shown.slice(0, limit).map((r) => {
           const { state, id, partner } = r;
           const start = Date.parse(r.start);
+          const decisions = new Map<string, string>();
+          for (const h of r.history) {
+            if (h.stage === 2 && h.organisation)
+              decisions.set(h.organisation, "Declined");
+            if (h.stage === 3 || h.role === "system")
+              for (const other of h.others || [])
+                decisions.set(other, h.stage === 3 ? "Closed" : "Timed out");
+          }
+          if (r.assigned)
+            decisions.set(r.assigned, state === 8 ? "Declined" : "Accepted");
+          for (const name of r.offers) decisions.delete(name);
 
           return (
             <article key={id} data-listing={4201 + id}>
@@ -383,9 +399,26 @@ export default function DashboardListings({
                 start={r.start}
                 end={new Date(start + 3600000).toISOString()}
               />
+              {role === "admin" && decisions.size > 0 && (
+                <section className="offer-list responses">
+                  <b>Organisation responses</b>
+                  {Array.from(decisions, ([name, status]) => (
+                    <div key={name} className="offer">
+                      <b>{name}</b>
+                      <span data-response={status}>{status}</span>
+                    </div>
+                  ))}
+                </section>
+              )}
               {(state === 1 || state === 2) && (
                 <section className="offer-list">
-                  <b>{state === 1 ? "Top matches" : "Waiting for responses"}</b>
+                  <b>
+                    {state === 1
+                      ? "Top matches"
+                      : role === "recipient"
+                        ? "Your offer"
+                        : "Waiting for responses"}
+                  </b>
                   <p>
                     {state === 1
                       ? "Find match sends offers to the top three eligible organisations."
@@ -412,19 +445,22 @@ export default function DashboardListings({
                               option.km +
                               " km"}
                         </span>
+                        {state === 2 && role === "admin" && (
+                          <span data-response="Pending">Pending</span>
+                        )}
                         {state === 2 && role === "recipient" && (
                           <div>
                             <button
                               disabled={pending}
                               className="mini-action"
-                              onClick={() => advance(r, 3, name)}
+                              onClick={() => advance(r, 3)}
                             >
                               Accept
                             </button>{" "}
                             <button
                               disabled={pending}
                               className="mini-action danger"
-                              onClick={() => advance(r, 8, name)}
+                              onClick={() => advance(r, 8)}
                             >
                               Decline
                             </button>
@@ -433,7 +469,7 @@ export default function DashboardListings({
                       </div>
                     );
                   })}
-                  {state === 2 && (
+                  {state === 2 && role !== "recipient" && (
                     <p>
                       {r.waiting.length
                         ? "Next in line · " + r.waiting.join(", ")
@@ -568,8 +604,12 @@ export default function DashboardListings({
           );
         })}
       </div>
-      {!visible.length && seed.length > 0 && shown.length === 0 && (
-        <p>No matching listings. Try another dish or stage.</p>
+      {!visible.length && loaded && shown.length === 0 && (
+        <p>
+          {role === "recipient" && !seed.length
+            ? "No offers or assignments for your organisation yet."
+            : "No matching listings. Try another dish or stage."}
+        </p>
       )}
       {shown.length > limit && (
         <button className="btn btn-dark" onClick={() => setLimit(limit + 12)}>
