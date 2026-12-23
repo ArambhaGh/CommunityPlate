@@ -187,3 +187,8 @@
 }
 .journeys h2,.journeys p { overflow-wrap: anywhere; }
 .journeys footer { margin-top: auto; }
+.journeys article {scroll-margin-top: 90px}
+.offer-list {background:#f4f8ef;border-radius:14px;padding:16px;margin:12px 0}
+.offer-list .offer {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:12px 0;border-top:1px solid #d8e4d6;font-size:14px}
+.offer-list .offer span {font-variant-numeric:tabular-nums}
+.offer-list .offer div {width:100%}

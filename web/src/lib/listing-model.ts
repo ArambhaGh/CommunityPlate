@@ -17,7 +17,10 @@ export type Listing = {
   area: string;
   portions: number;
   options: Option[];
-  history: { at: string; role: string; stage: number }[];
+  offers: string[];
+  waiting: string[];
+  respond_by: string | null;
+  history: { organisation?: string; at: string; role: string; stage: number }[];
 };
 const base = outcomes.map((v) => ({ x: v.slice(0, 5), y: v[5] as 0 | 1 }));
 

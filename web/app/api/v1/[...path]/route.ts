@@ -106,13 +106,13 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
     }
     if (path.startsWith('/donations/')) {
       const id = path.split('/')[2];
-      const { data, error } = await client.from('donations').select(`${donationSelect},matches(id,recipient_id,status,score,distance_km,score_breakdown,rank_position,recipients!matches_recipient_id_fkey(organization_name,profiles(display_name))),donation_status_history(*)`).eq('id',id).single(); if (error) throw error;
+      const { data, error } = await client.from('donations').select(`${donationSelect},matches(id,recipient_id,status,queued,respond_by,score,distance_km,score_breakdown,rank_position,recipients!matches_recipient_id_fkey(organization_name,profiles(display_name))),donation_status_history(*)`).eq('id',id).single(); if (error) throw error;
       if(!liveListing(data))return fail('Donation not found',404);
       const isOwner = data.donor_id === who.id; const m = (data.matches||[]).find((x:any)=>x.recipient_id===who.id && ['accepted','suggested'].includes(x.status));
       if (!isOwner && !m && who.role !== 'admin') return fail('You do not have access to this donation',403);
       const full = isOwner || who.role==='admin' || m?.status==='accepted';
       const donation=donationShape(data,full);if(full){const {data:privateDetails,error:privateError}=await client.rpc('get_private_donation_details',{p_donation_id:id});if(privateError)throw privateError;Object.assign(donation,privateDetails,{donor_address:privateDetails?.address});}
-      return json({ donation, history: data.donation_status_history||[], matches: who.role==='admin' ? (data.matches||[]).map((match:any)=>({...match,organization_name:match.recipients?.organization_name||match.recipients?.profiles?.display_name||null})) : [] });
+      return json({ donation, history: data.donation_status_history||[], matches: who.role==='admin' ? (data.matches||[]).map((match:any)=>({...match,status:match.queued && data.lifecycle_status==='matched'?'queued':match.status,organization_name:match.recipients?.organization_name||match.recipients?.profiles?.display_name||null})) : [] });
     }
     if (path === '/admin/donations' && who.role === 'admin') {
       let q=client.from('donations').select(donationSelect).order('created_at',{ascending:false}).limit(300); const status=req.nextUrl.searchParams.get('status'); if(status) q=q.eq('lifecycle_status',status);
@@ -198,19 +198,22 @@ export async function POST(req: NextRequest, context: { params: Promise<{ path: 
       const id=Number(advance[1])-4201;
       const {from,stage}=body;
       if(!Number.isInteger(from)||!Number.isInteger(stage))return fail('Invalid stage',422);
-      const change:{stage:number;partner?:string}={stage};
+      const change:{stage:number;partner?:string;offers?:string[]}={stage};
       if(stage===2){
         if(who.role!=='admin'||from!==1)return fail('Approval required',403);
         const {data,error}=await client.from('practice_donations').select('*').order('id');
         if(error)throw error;
         const {rows}=rankListings(data.map(r=>({...r.listing,id:r.id,state:r.stage,assigned:r.partner})));
-        const best=rows.find(r=>r.id===id)?.ranking[0];
-        if(!best)return fail('No eligible partner',409);
-        change.partner=best.name;
+        const best=rows.find(r=>r.id===id)?.ranking;
+        if(!best?.length)return fail('No eligible partner',409);
+        change.offers=best.map(o=>o.name);
+      } else if(from===2){
+        if(typeof body.organisation!=='string')return fail('Select an organisation',422);
+        change.partner=body.organisation;
       }
       // The database trigger enforces role, verification and valid transitions.
       const {data,error}=await client.from('practice_donations').update(change)
-        .eq('id',id).eq('stage',from).select('stage,partner,history').maybeSingle();
+        .eq('id',id).eq('stage',from).select('stage,partner,history,offers,waiting,respond_by').maybeSingle();
       if(error)return fail('Change not allowed',403);
       if(!data)return fail('Donation changed. Refresh and try again.',409);
       return json(data);

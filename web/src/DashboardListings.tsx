@@ -134,6 +134,9 @@ export default function DashboardListings({
               assigned: d.partner,
               start: d.pickup_start,
               history: d.history,
+              offers: d.offers,
+              waiting: d.waiting,
+              respond_by: d.respond_by,
             })),
           );
       } catch {
@@ -143,7 +146,7 @@ export default function DashboardListings({
       }
     }
     void load();
-    const timer = setInterval(load, 30000);
+    const timer = setInterval(load, 10000);
     window.addEventListener("focus", load);
     return () => {
       active = false;
@@ -153,11 +156,13 @@ export default function DashboardListings({
   }, [refresh, retry]);
   const { rows, count } = useMemo(() => rankListings(seed), [seed]);
   useEffect(() => {
-    const target=sessionStorage.getItem("openDonation");
-    if(target) {
+    const target = sessionStorage.getItem("openDonation");
+    if (target) {
       setQuery(target);
       sessionStorage.removeItem("openDonation");
-      document.querySelector(".activity-tools")?.scrollIntoView({block:"center"});
+      document
+        .querySelector(".activity-tools")
+        ?.scrollIntoView({ block: "center" });
     }
     const matches = () => {
       setFilter(2);
@@ -177,7 +182,14 @@ export default function DashboardListings({
       return {
         element,
         state: codes.indexOf(d.status),
-        text: [d.title, d.id, "CP-"+String(d.id).slice(0,8), d.address, d.category, d.donor]
+        text: [
+          d.title,
+          d.id,
+          "CP-" + String(d.id).slice(0, 8),
+          d.address,
+          d.category,
+          d.donor,
+        ]
           .join(" ")
           .toLowerCase(),
       };
@@ -201,7 +213,11 @@ export default function DashboardListings({
           .includes(query.trim().toLowerCase()),
     );
 
-  async function advance(row: (typeof rows)[number], stage: number) {
+  async function advance(
+    row: (typeof rows)[number],
+    stage: number,
+    organisation?: string,
+  ) {
     setPending(true);
     setError("");
     setMessage("");
@@ -210,7 +226,7 @@ export default function DashboardListings({
         "/donations/CP-" + (4201 + row.id) + "/advance",
         {
           method: "POST",
-          body: JSON.stringify({ from: row.state, stage }),
+          body: JSON.stringify({ from: row.state, stage, organisation }),
         },
       );
       setSeed((items) =>
@@ -221,12 +237,24 @@ export default function DashboardListings({
                 state: data.stage,
                 assigned: data.partner,
                 history: data.history,
+                offers: data.offers,
+                waiting: data.waiting,
+                respond_by: data.respond_by,
               }
             : item,
         ),
       );
-      setMessage("CP-" + (4201 + row.id) + " · " + stages[stage] + " · Saved");
-      if (filter !== -1) setFilter(stage);
+      const code = "CP-" + (4201 + row.id);
+      setMessage(
+        code + " · " + (stage === 8 ? "Decline saved" : stages[data.stage]),
+      );
+      setQuery(code);
+      setFilter(-1);
+      requestAnimationFrame(() =>
+        document
+          .querySelector('[data-listing="' + (4201 + row.id) + '"]')
+          ?.scrollIntoView({ block: "start" }),
+      );
     } catch {
       setError(
         "Could not save this change. Check your role and verification, then refresh the listing.",
@@ -279,6 +307,8 @@ export default function DashboardListings({
             key={label}
             aria-pressed={filter === value}
             onClick={() => {
+              setQuery("");
+              setMessage("");
               setFilter(Number(value));
               setLimit(12);
             }}
@@ -309,6 +339,8 @@ export default function DashboardListings({
           aria-label="Donation stage"
           value={filter}
           onChange={(e) => {
+            setQuery("");
+            setMessage("");
             setFilter(Number(e.target.value));
             setLimit(12);
           }}
@@ -351,9 +383,70 @@ export default function DashboardListings({
                 start={r.start}
                 end={new Date(start + 3600000).toISOString()}
               />
+              {(state === 1 || state === 2) && (
+                <section className="offer-list">
+                  <b>{state === 1 ? "Top matches" : "Waiting for responses"}</b>
+                  <p>
+                    {state === 1
+                      ? "Find match sends offers to the top three eligible organisations."
+                      : "First acceptance confirms collection. Reply by " +
+                        new Date(r.respond_by!).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                  </p>
+                  {(state === 1
+                    ? r.ranking.slice(0, 3).map((o) => o.name)
+                    : r.offers
+                  ).map((name, i) => {
+                    const option = r.ranking.find((o) => o.name === name);
+                    return (
+                      <div className="offer" key={name}>
+                        <b>
+                          {i + 1}. {name}
+                        </b>
+                        <span>
+                          {option &&
+                            (option.score * 100).toFixed(1) +
+                              "% · " +
+                              option.km +
+                              " km"}
+                        </span>
+                        {state === 2 && role === "recipient" && (
+                          <div>
+                            <button
+                              disabled={pending}
+                              className="mini-action"
+                              onClick={() => advance(r, 3, name)}
+                            >
+                              Accept
+                            </button>{" "}
+                            <button
+                              disabled={pending}
+                              className="mini-action danger"
+                              onClick={() => advance(r, 8, name)}
+                            >
+                              Decline
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {state === 2 && (
+                    <p>
+                      {r.waiting.length
+                        ? "Next in line · " + r.waiting.join(", ")
+                        : "Final group"}
+                    </p>
+                  )}
+                </section>
+              )}
               <details>
                 <summary>
-                  {partner ? (
+                  {state === 2 ? (
+                    <span>Offer history</span>
+                  ) : partner ? (
                     <>
                       <span>
                         Collection partner<b>{partner.name}</b>
@@ -394,24 +487,31 @@ export default function DashboardListings({
                     ))}
                   </>
                 )}
-                {r.ranking
-                  .filter((o) => o.name !== partner?.name)
-                  .slice(0, 2)
-                  .map((o) => (
-                    <p key={o.name}>
-                      {o.name} · {(100 * o.score).toFixed(1)}%
-                    </p>
-                  ))}
+                {state !== 2 &&
+                  state !== 1 &&
+                  r.ranking
+                    .filter((o) => o.name !== partner?.name)
+                    .slice(0, 2)
+                    .map((o) => (
+                      <p key={o.name}>
+                        {o.name} · {(100 * o.score).toFixed(1)}%
+                      </p>
+                    ))}
                 <h4>Timeline</h4>
                 {r.history.map((h, i) => (
                   <p key={i}>
-                    {stages[h.stage]} · {h.role} ·{" "}
+                    {h.organisation && h.stage === 2
+                      ? "Declined"
+                      : stages[h.stage]}{" "}
+                    · {h.organisation || h.role} ·{" "}
                     {new Date(h.at).toLocaleDateString()}
                   </p>
                 ))}
               </details>
               <footer>
-                {steps[state] && role !== owners[state] ? (
+                {state === 2 ? (
+                  <span>Awaiting acceptance</span>
+                ) : steps[state] && role !== owners[state] ? (
                   <span>
                     Next ·{" "}
                     {owners[state] === "recipient"
@@ -451,6 +551,17 @@ export default function DashboardListings({
                       ][state - 7]
                     }
                   </span>
+                )}
+                {query === "CP-" + (4201 + id) && (
+                  <button
+                    className="mini-action"
+                    onClick={() => {
+                      setQuery("");
+                      setMessage("");
+                    }}
+                  >
+                    Back to donations
+                  </button>
                 )}
               </footer>
             </article>
