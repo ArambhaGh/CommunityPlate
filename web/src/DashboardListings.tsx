@@ -118,6 +118,7 @@ export default function DashboardListings({
     let active = true;
     let running = false;
     let previous="";
+    const loadError="Unable to refresh the donations. Please retry.";
     async function load() {
       if (running || document.hidden) return;
       running = true;
@@ -128,6 +129,7 @@ export default function DashboardListings({
             ? await client.rpc("my_listing_offers")
             : await client.from("practice_donations").select("*").order("id");
         if (error || !data) throw Error();
+        if(active)setError(old=>old===loadError?"":old);
         const snapshot=JSON.stringify(data);
         if(snapshot===previous)return;
         previous=snapshot;
@@ -148,7 +150,7 @@ export default function DashboardListings({
             })),
           );
       } catch {
-        if (active) setError("Unable to refresh the donations. Please retry.");
+        if (active) setError(loadError);
       } finally {
         running = false;
       }
@@ -156,10 +158,12 @@ export default function DashboardListings({
     void load();
     const timer = setInterval(load, 10000);
     window.addEventListener("focus", load);
+    window.addEventListener("online", load);
     return () => {
       active = false;
       clearInterval(timer);
       window.removeEventListener("focus", load);
+      window.removeEventListener("online", load);
     };
   }, [refresh, retry, role]);
   const { rows, count } = useMemo(() => rankListings(seed), [seed]);

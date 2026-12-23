@@ -1,3 +1,4 @@
+import {fetchWithDeadline} from './network';
 import { createBrowserClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 
@@ -14,6 +15,7 @@ export function browserSupabase() {
     // use Supabase cookies for server rendering. Use the standard browser
     // storage so Chrome reliably keeps the session across page reloads.
     browserClient = createClient(url, key, {
+      global: { fetch: fetchWithDeadline },
       auth: {
         storage: window.localStorage,
         persistSession: true,
@@ -49,7 +51,7 @@ export async function restoreBrowserSession() {
         });
         if (error) throw error;
       }
-    })().finally(() => { sessionMigration = null; });
+    })().catch(error => { sessionMigration = null; throw error; });
   }
   await sessionMigration;
 }

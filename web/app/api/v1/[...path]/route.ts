@@ -10,8 +10,7 @@ function liveListing(row:any){
 }
 
 
-// Run API calls close to the project's Mumbai database.
-export const preferredRegion = 'bom1';
+// vercel.json pins API functions to the database region.
 
 type Actor = { id: string; role: 'donor'|'recipient'|'admin'; name: string; email: string };
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -45,11 +44,11 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
     if (path === '/health') return json({ ok: true, service: 'Community Plate API', version: 'v2-supabase' });
     if(path==='/leaderboard'){
       const client=requestSupabase();
-      const [live,history]=await Promise.all([client.rpc('get_donor_leaderboard'),client.from('practice_donations').select('listing').eq('stage',7)]);
+      const [live,history]=await Promise.all([client.rpc('get_donor_leaderboard'),client.from('practice_donations').select('donor:listing->>donor,portions:listing->portions').eq('stage',7)]);
       if(live.error||history.error)throw live.error||history.error;
       const ranked=(live.data||[]).filter((r:any)=>!/^Demo Donor |^CommunityPlate Demo |^Community Plate QA /i.test(r.donor_name));
       const totals=new Map<string,any>();
-      for(const {listing} of history.data||[]){
+      for(const listing of history.data||[]){
         const item=totals.get(listing.donor)??{donor_name:listing.donor,completed_donations:0,meals_recovered:0};
         item.completed_donations++;item.meals_recovered+=listing.portions;totals.set(listing.donor,item);
       }
@@ -57,10 +56,10 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
     }
     if(path==='/donations'){
       const client=requestSupabase();
-      const [live,catalog]=await Promise.all([client.rpc('get_public_donations',{p_donation_id:null}),client.from('practice_donations').select('id,listing,stage,pickup_start').in('stage',[1,2]).order('id')]);
+      const [live,catalog]=await Promise.all([client.rpc('get_public_donations',{p_donation_id:null}),client.from('practice_donations').select('id,title:listing->>title,donor:listing->>donor,area:listing->>area,portions:listing->portions,stage,pickup_start').in('stage',[1,2]).order('id')]);
       if(live.error||catalog.error)throw live.error||catalog.error;
       const areas:Record<string,number[]>={Jayanagar:[12.93,77.58],Indiranagar:[12.98,77.64],Basavanagudi:[12.94,77.57],Koramangala:[12.94,77.62],'HSR Layout':[12.91,77.64],Banashankari:[12.93,77.55],'Richmond Town':[12.96,77.60],Malleshwaram:[13,77.57],Domlur:[12.96,77.64],'BTM Layout':[12.92,77.61]};
-      const entries=(catalog.data||[]).map(({listing:d,id,stage,pickup_start})=>{
+      const entries=(catalog.data||[]).map(({id,stage,pickup_start,...d})=>{
         const [latitude,longitude]=areas[d.area]||[12.97,77.59];
         return {id:'CP-'+(4201+id),title:d.title,description:d.title,donor:d.donor,address:d.area,category:['Cooked meals','Bakery','Breakfast','Fruit','Cooked meals','Millet meals','Lunch','Cooked meals','Pantry','Cooked meals'][id%10],quantity:d.portions,unit:'portions',status:stage===1?'approved':'matched',latitude,longitude,pickup_start,pickup_end:new Date(Date.parse(pickup_start)+3600000).toISOString(),illustrative:true};
       });
