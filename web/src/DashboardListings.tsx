@@ -1,30 +1,12 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { Clock3, MapPin, ChevronDown } from "lucide-react";
-import { FEATURES, fit, probability } from "./lib/outcome-model";
-import outcomes from "./lib/practice-outcomes.json";
+import { FEATURES } from "./lib/outcome-model";
+import { codes, rankListings, type Listing } from "./lib/listing-model";
+import { request } from "./lib/api";
 import "./dashboard-listings.css";
 
 import { browserSupabase } from "./lib/supabase";
 import type { Role } from "./lib/api";
-import type { Features } from "./lib/outcome-model";
-type Option = {
-  name: string;
-  capacity: number;
-  features: Features;
-  km: number;
-};
-type Listing = {
-  id: number;
-  state: number;
-  assigned: string | null;
-  start: string;
-  title: string;
-  donor: string;
-  area: string;
-  portions: number;
-  options: Option[];
-  history: { at: string; role: string; stage: number }[];
-};
 const owners = [
   "admin",
   "admin",
@@ -36,7 +18,7 @@ const owners = [
 ];
 const stages = [
   "Awaiting approval",
-  "Approved",
+  "Awaiting match",
   "Matched",
   "Accepted",
   "Pickup scheduled",
@@ -58,8 +40,62 @@ const steps = [
   "Mark delivered",
   "Complete",
 ];
-const base = outcomes.map((v) => ({ x: v.slice(0, 5), y: v[5] as 0 | 1 }));
-
+export function DonationHeading({
+  state,
+  code,
+  title,
+  donor,
+  quantity,
+  area,
+  start,
+  end,
+}: {
+  state: number;
+  code: string;
+  title: string;
+  donor: string;
+  quantity: string;
+  area: string;
+  start: string;
+  end: string;
+}) {
+  const format = (s: string) =>
+    new Date(s).toLocaleTimeString("en-IN", {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  return (
+    <>
+      <header>
+        <span data-state={state}>{stages[state] ?? "Pending"}</span>
+        <small>{code}</small>
+      </header>
+      <h2>{title}</h2>
+      <p>
+        {donor} · {quantity}
+      </p>
+      <p>
+        <MapPin size={14} />
+        {area || "Location pending"}
+      </p>
+      <p>
+        <Clock3 size={14} />
+        {start && end
+          ? new Date(start).toLocaleDateString("en-IN", {
+              month: "short",
+              day: "numeric",
+            }) +
+            " · " +
+            format(start) +
+            " – " +
+            format(end)
+          : end
+            ? "Ends " + new Date(end).toLocaleString()
+            : "Pickup time pending"}
+      </p>
+    </>
+  );
+}
 export default function DashboardListings({
   role,
   children,
@@ -101,8 +137,7 @@ export default function DashboardListings({
             })),
           );
       } catch {
-        if (active)
-          setError("Unable to refresh the shared listings. Please retry.");
+        if (active) setError("Unable to refresh the donations. Please retry.");
       } finally {
         running = false;
       }
@@ -116,35 +151,14 @@ export default function DashboardListings({
       window.removeEventListener("focus", load);
     };
   }, [refresh, retry]);
-  const samples = useMemo(
-    () =>
-      base.concat(
-        seed.flatMap((d) => {
-          const picked = d.options.find((o) => o.name === d.assigned);
-          if (!picked || ![7, 8].includes(d.state)) return [];
-          return [
-            {
-              x: FEATURES.map((f) => picked.features[f]),
-              y: d.state === 7 ? (1 as const) : (0 as const),
-            },
-          ];
-        }),
-      ),
-    [seed],
-  );
-  const model = useMemo(() => fit(samples), [samples]);
-  const rows = seed.map((d) => {
-    const state = d.state;
-    const ranking = d.options
-      .map((o) => ({
-        ...o,
-        score: probability(o.features, model.weights, model.bias),
-      }))
-      .sort((a, b) => b.score - a.score);
-    const partner = ranking.find((o) => d.assigned === o.name) || ranking[0];
-    return { ...d, state, partner, ranking };
-  });
+  const { rows, count } = useMemo(() => rankListings(seed), [seed]);
   useEffect(() => {
+    const target=sessionStorage.getItem("openDonation");
+    if(target) {
+      setQuery(target);
+      sessionStorage.removeItem("openDonation");
+      document.querySelector(".activity-tools")?.scrollIntoView({block:"center"});
+    }
     const matches = () => {
       setFilter(2);
       setQuery("");
@@ -156,21 +170,6 @@ export default function DashboardListings({
     window.addEventListener("show-matches", matches);
     return () => window.removeEventListener("show-matches", matches);
   }, []);
-  const codes = [
-    "created",
-    "pending",
-    "matched",
-    "accepted",
-    "pickup_scheduled",
-    "picked_up",
-    "delivered",
-    "completed",
-    "declined",
-    "expired",
-    "rejected",
-    "cancelled",
-    "withdrawn",
-  ];
   const actual = React.Children.toArray(children)
     .filter(React.isValidElement)
     .map((element) => {
@@ -178,7 +177,7 @@ export default function DashboardListings({
       return {
         element,
         state: codes.indexOf(d.status),
-        text: [d.title, d.id, d.address, d.category, d.donor]
+        text: [d.title, d.id, "CP-"+String(d.id).slice(0,8), d.address, d.category, d.donor]
           .join(" ")
           .toLowerCase(),
       };
@@ -188,30 +187,32 @@ export default function DashboardListings({
       (filter === -1 || x.state === filter) &&
       x.text.includes(query.trim().toLowerCase()),
   );
-  const shown = rows.filter(
-    (r) =>
-      (filter < 0 || r.state === filter) &&
-      [r.title, r.area, r.donor, r.partner.name, "CP-" + (4201 + r.id)]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
-  );
+  const shown = rows
+    .slice()
+    .sort(
+      (a, b) => Number(b.state === 1) - Number(a.state === 1) || b.id - a.id,
+    )
+    .filter(
+      (r) =>
+        (filter < 0 || r.state === filter) &&
+        [r.title, r.area, r.donor, r.partner?.name, "CP-" + (4201 + r.id)]
+          .join(" ")
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
+    );
 
   async function advance(row: (typeof rows)[number], stage: number) {
     setPending(true);
     setError("");
     setMessage("");
     try {
-      const { data, error } = await browserSupabase()
-        .from("practice_donations")
-        .update(
-          stage === 2 ? { stage, partner: row.ranking[0].name } : { stage },
-        )
-        .eq("id", row.id)
-        .eq("stage", row.state)
-        .select("stage,partner,history")
-        .single();
-      if (error || !data) throw Error();
+      const data = await request(
+        "/donations/CP-" + (4201 + row.id) + "/advance",
+        {
+          method: "POST",
+          body: JSON.stringify({ from: row.state, stage }),
+        },
+      );
       setSeed((items) =>
         items.map((item) =>
           item.id === row.id
@@ -237,10 +238,6 @@ export default function DashboardListings({
   }
   return (
     <section className="activity-board">
-      <p className="activity-note">
-        Totals include CP-numbered simulations. Actions on those records update
-        the workflow without arranging a physical pickup.
-      </p>
       {error && (
         <p className="notice" role="alert">
           {error}{" "}
@@ -271,6 +268,7 @@ export default function DashboardListings({
             -1,
           ],
           ["Awaiting approval", 0],
+          ...(role === "admin" ? [["Awaiting match", 1]] : []),
           [
             role === "recipient" ? "Matched" : "Pickup scheduled",
             role === "recipient" ? 2 : 4,
@@ -327,82 +325,77 @@ export default function DashboardListings({
         <span>{shown.length + visible.length} listings</span>
       </div>
       <details className="activity-model">
-        <summary>Match model · {samples.length} training outcomes</summary>
+        <summary>Match model · {count} training outcomes</summary>
         <p>
           Logistic regression ranks partners with enough capacity using
           distance, time, capacity, food fit and reliability. Scores use 40
-          simulated outcomes plus completions and declines you record here. They
+          initial outcomes plus completions and declines you record here. They
           are estimates, not measured success rates.
         </p>
       </details>
-      {visible.length > 0 && (
-        <div className="management-list">{visible.map((x) => x.element)}</div>
-      )}
       <div className="journeys">
+        {visible.map((x) => x.element)}
         {shown.slice(0, limit).map((r) => {
           const { state, id, partner } = r;
           const start = Date.parse(r.start);
 
-          const time = (offset: number) =>
-            new Date(start + offset * 60000).toLocaleTimeString("en-IN", {
-              hour: "numeric",
-              minute: "2-digit",
-            });
           return (
             <article key={id} data-listing={4201 + id}>
-              <header>
-                <span data-state={state}>{stages[state]}</span>
-                <small>CP-{4201 + id}</small>
-              </header>
-              <h2>{r.title}</h2>
-              <p>
-                {r.donor} · {r.portions} portions
-              </p>
-              <p>
-                <MapPin size={14} />
-                {r.area}
-              </p>
-              <p>
-                <Clock3 size={14} />
-                {new Date(start).toLocaleDateString("en-IN", {
-                  month: "short",
-                  day: "numeric",
-                }) +
-                  " · " +
-                  time(0) +
-                  " – " +
-                  time(60)}
-              </p>
+              <DonationHeading
+                state={state}
+                code={"CP-" + (4201 + id)}
+                title={r.title}
+                donor={r.donor}
+                quantity={r.portions + " portions"}
+                area={r.area}
+                start={r.start}
+                end={new Date(start + 3600000).toISOString()}
+              />
               <details>
                 <summary>
-                  <span>
-                    {state < 2 || state > 8
-                      ? "Suggested partner"
-                      : "Collection partner"}
-                    <b>{partner.name}</b>
-                  </span>
-                  <strong>{(partner.score * 100).toFixed(1)}%</strong>
+                  {partner ? (
+                    <>
+                      <span>
+                        Collection partner<b>{partner.name}</b>
+                      </span>
+                      <strong>{(partner.score * 100).toFixed(1)}%</strong>
+                    </>
+                  ) : (
+                    <span>
+                      {state === 0
+                        ? "Pending review"
+                        : state === 1
+                          ? "Awaiting match"
+                          : "Unassigned"}
+                      <b>{r.ranking.length} eligible organisations</b>
+                    </span>
+                  )}
                   <ChevronDown size={15} />
                 </summary>
-                <p>
-                  {partner.km} km away · Capacity {partner.capacity}
-                </p>
-                {FEATURES.map((f, i) => (
-                  <label key={f}>
-                    {
-                      [
-                        "Distance",
-                        "Time available",
-                        "Capacity",
-                        "Food fit",
-                        "Reliability",
-                      ][i]
-                    }
-                    <meter value={partner.features[f]} max={1} />
-                  </label>
-                ))}
+                {partner && (
+                  <>
+                    {" "}
+                    <p>
+                      {partner.km} km away · Capacity {partner.capacity}
+                    </p>
+                    {FEATURES.map((f, i) => (
+                      <label key={f}>
+                        {
+                          [
+                            "Distance",
+                            "Time available",
+                            "Capacity",
+                            "Food fit",
+                            "Reliability",
+                          ][i]
+                        }
+                        <meter value={partner.features[f]} max={1} />
+                      </label>
+                    ))}
+                  </>
+                )}
                 {r.ranking
-                  .filter((o) => o.name !== partner.name)
+                  .filter((o) => o.name !== partner?.name)
                   .slice(0, 2)
                   .map((o) => (
                     <p key={o.name}>
@@ -433,9 +426,9 @@ export default function DashboardListings({
                     <button
                       className="btn btn-dark btn-small"
                       disabled={pending}
-                      onClick={() => advance(r, state === 0 ? 2 : state + 1)}
+                      onClick={() => advance(r, state + 1)}
                     >
-                      {state === 0 ? "Approve & match" : steps[state]}
+                      {steps[state]}
                     </button>
                     {[0, 2].includes(state) && (
                       <button

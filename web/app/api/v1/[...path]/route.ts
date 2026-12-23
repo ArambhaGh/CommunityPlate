@@ -1,3 +1,4 @@
+import {codes,rankListings} from '../../../../src/lib/listing-model';
 import { NextRequest, NextResponse } from 'next/server';
 import type { User } from '@supabase/supabase-js';
 import { requestSupabase } from '../../../../src/lib/supabase';
@@ -121,7 +122,25 @@ export async function GET(req: NextRequest, context: { params: Promise<{ path: s
     if (path === '/admin/flags' && who.role === 'admin') { const {data,error}=await client.from('flags').select('*').order('created_at',{ascending:false}).limit(200);if(error)throw error;return json({data:data||[]}); }
     if (path === '/admin/data' && who.role === 'admin') {
       const table=req.nextUrl.searchParams.get('table')||'food_categories';const allowed=['donations','recipients','food_categories','flags','matching_config'];if(!allowed.includes(table))return fail('Unsupported data table',422);
-      const sort=table==='matching_config'?'config_key':table==='food_categories'?'name':'created_at';const select=table==='donations'?donationSelect.replace(',food_categories(name),donor_profiles(business_name,address,latitude,longitude)',''): '*';const {data,error}=await client.from(table).select(select).order(sort,{ascending:false}).limit(1000);if(error)throw error;return json({table,data:table==='donations'?(data||[]).filter(liveListing):data||[]});
+      const sort=table==='matching_config'?'config_key':table==='food_categories'?'name':'created_at';
+      const {data,error}=await client.from(table).select(table==='donations'?donationSelect:'*').order(sort,{ascending:false}).limit(1000);
+      if(error)throw error;
+      if(table!=='donations') return json({table,data:data||[]});
+      const catalog=await client.from('practice_donations').select('*').order('id',{ascending:false});
+      if(catalog.error) throw catalog.error;
+      const records=(data||[]).filter(liveListing).map((r:any)=>({
+        id:r.id,description:r.description,lifecycle_status:r.lifecycle_status,donor:r.donor_profiles?.business_name,
+        quantity_value:r.quantity_value,quantity_unit:r.quantity_unit,area:r.donor_profiles?.address,
+        pickup_start_time:r.pickup_start_time,pickup_end_time:r.pickup_end_time,...r,
+        donor_profiles:undefined,food_categories:undefined
+      }));
+      const entries=catalog.data.map(({id,listing,stage,partner,pickup_start,history})=>({
+        id:'CP-'+(4201+id),description:listing.title,lifecycle_status:codes[stage],donor:listing.donor,
+        quantity_value:listing.portions,quantity_unit:'portions',area:listing.area,pickup_start_time:pickup_start,
+        pickup_end_time:new Date(Date.parse(pickup_start)+3600000).toISOString(),partner,
+        created_at:history[0]?.at,updated_at:history.at(-1)?.at
+      }));
+      return json({table,data:[...records,...entries]});
     }
     if (['/admin/analytics','/dashboard'].includes(path) && who.role === 'admin') {
       const [donations,recipients,donors,flags]=await Promise.all([client.from('donations').select('id,lifecycle_status,description'),client.from('recipients').select('user_id,is_verified'),client.from('donor_profiles').select('user_id'),client.from('flags').select('id,status')]);
@@ -174,6 +193,29 @@ export async function POST(req: NextRequest, context: { params: Promise<{ path: 
       return json({token:data.session.access_token,refresh_token:data.session.refresh_token,expires_at:data.session.expires_at,token_type:'Bearer',user:{id:data.user.id,role}});
     }
     const a=await actor(req);if(!a)return fail('Authentication required',401);const {client,actor:who}=a;
+    const advance=path.match(/^\/donations\/CP-(\d+)\/advance$/);
+    if(advance){
+      const id=Number(advance[1])-4201;
+      const {from,stage}=body;
+      if(!Number.isInteger(from)||!Number.isInteger(stage))return fail('Invalid stage',422);
+      const change:{stage:number;partner?:string}={stage};
+      if(stage===2){
+        if(who.role!=='admin'||from!==1)return fail('Approval required',403);
+        const {data,error}=await client.from('practice_donations').select('*').order('id');
+        if(error)throw error;
+        const {rows}=rankListings(data.map(r=>({...r.listing,id:r.id,state:r.stage,assigned:r.partner})));
+        const best=rows.find(r=>r.id===id)?.ranking[0];
+        if(!best)return fail('No eligible partner',409);
+        change.partner=best.name;
+      }
+      // The database trigger enforces role, verification and valid transitions.
+      const {data,error}=await client.from('practice_donations').update(change)
+        .eq('id',id).eq('stage',from).select('stage,partner,history').maybeSingle();
+      if(error)return fail('Change not allowed',403);
+      if(!data)return fail('Donation changed. Refresh and try again.',409);
+      return json(data);
+    }
+
     if(path==='/auth/logout'){await client.auth.signOut({scope:'local'});return json({ok:true});}
     if(path==='/admin/workflow/sweep'&&who.role==='admin'){const {data,error}=await client.rpc('sweep_workflows');if(error)throw error;return json({result:data});}
     if(path==='/admin/data/import'&&who.role==='admin'){

@@ -182,3 +182,8 @@
   flex-wrap: wrap;
   margin: 16px 0;
 }
+@media (min-width: 761px) {
+  .activity-totals:has(button:nth-child(5)) {grid-template-columns: repeat(5,minmax(0,1fr));}
+}
+.journeys h2,.journeys p { overflow-wrap: anywhere; }
+.journeys footer { margin-top: auto; }
